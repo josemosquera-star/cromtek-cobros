@@ -126,7 +126,7 @@ const esAdmin = () => YO && YO.rol === 'admin';
 /* =================== NAVEGACIÓN =================== */
 const VISTAS = {
   hoy: { t: 'Hoy', f: vHoy }, cobranza: { t: 'Cobranza', f: vCobranza }, clientes: { t: 'Clientes', f: vClientes },
-  abonos: { t: 'Abonos', f: vAbonos }, bloqueos: { t: 'Bloqueos', f: vBloqueos }, sabana: { t: 'Sábana', f: vSabana }, factoring: { t: 'Factoring', f: vFactoring },
+  abonos: { t: 'Abonos', f: vAbonos }, bloqueos: { t: 'Bloqueos', f: vBloqueos }, sabana: { t: 'Sábana', f: vSabana }, factoring: { t: 'Factoring', f: vFactoring }, laudus: { t: 'Laudus', f: vLaudus },
 };
 function pintar() {
   if (!YO) return;
@@ -395,6 +395,35 @@ async function vAbonos(v, aviso) {
       try { await rpc('cob_abono_accion', { p_id: x.id, p_accion: acc, p_folios: folios, p_motivo: motivo }); vAbonos(v, acc === 'confirmar' ? 'Abono cuadrado.' : acc === 'excluir' ? 'Abono marcado como no cobranza.' : 'Abono reabierto.'); }
       catch (err) { alert(err.message); b.disabled = false; }
     });
+  } catch (e) { falla(v, e); }
+}
+
+/* ---- Laudus: comparar la foto de Laudus con el log (solo lectura) ---- */
+async function vLaudus(v) {
+  cargando(v); clicks(v);
+  try {
+    const d = await rpc('cob_laudus');
+    if (!d.foto) { v.innerHTML = '<div class="card"><h2>Laudus</h2><div class="muted">Aún no hay foto de Laudus. Se toma en el PC de Jose con <b>foto_laudus.ps1</b> (carpeta COBROS). Solo lee: no cambia nada en Laudus.</div></div>'; return; }
+    const G = [
+      ['falta_cobro', 'Pagada en el log, abierta en Laudus', 'Falta ingresar el cobro en Laudus. Es la cola a revisar.'],
+      ['falta_cobro_factoring', 'Cedida a factoring, abierta en Laudus', 'Segunda tanda: se revisa aparte.'],
+      ['falta_hito', 'Abierta en el log, pagada en Laudus', 'Al log le falta un pago que Laudus ya tiene.'],
+      ['revisar', 'El total no coincide', 'Mismo folio con totales distintos: caso a caso.'],
+      ['no_en_base', 'Pendiente en Laudus y no está en la base', 'Factura que la base no conoce.'],
+    ];
+    const r = d.resumen, ok = r.ok || { n: 0 };
+    v.innerHTML = `<div class="card"><h2>Laudus contra el log</h2>
+        <div class="muted">Foto de Laudus del ${fecha(d.foto.tomada.slice(0, 10))} a las ${new Date(d.foto.tomada).toLocaleTimeString('es-CL', { hour: '2-digit', minute: '2-digit' })}. Solo lectura: aquí no se ingresa nada en Laudus.</div>
+        <div class="dos" style="margin-top:8px"><span>Pendiente en Laudus</span><b class="num">${d.foto.n} · ${mm(d.foto.monto)}</b></div>
+        <div class="dos"><span>Abierto en el log</span><b class="num">${d.log.n} · ${mm(d.log.monto)}</b></div>
+        <div class="dos"><span>Facturas que coinciden</span><b class="num">${ok.n}</b></div></div>
+      ${G.map(([g, t, sub]) => { const fs = d.filas.filter(x => x.grupo === g); if (!fs.length) return ''; return `<div class="card"><details${g === 'falta_cobro' ? ' open' : ''}><summary><b>${t}</b> <span class="pill${g === 'falta_cobro' ? ' amb' : ''}">${fs.length}</span> <span class="muted">${mm(fs.reduce((a, x) => a + Math.abs(x.dif), 0))}</span></summary>
+        <div class="muted">${sub}</div>
+        ${fs.map(x => `<div class="item"${x.en_base ? ` data-ir="factura/${x.folio}"` : ' style="cursor:default"'}>
+          <div class="dos"><b>FV ${x.folio} · ${h(x.cliente || '')}</b><span class="num">${plata(Math.abs(x.dif))}</span></div>
+          <div class="desc">Laudus ${plata(x.saldo_laudus)} · log ${plata(x.saldo_log)}${x.total != null ? ' · total ' + plata(x.total) : ''}${x.total_distinto ? ' · total en Laudus ' + plata(x.total_laudus) : ''}</div>
+          ${x.hitos.length ? `<div class="desc">${x.hitos.map(e => `${e.tipo === 'pago_factoring' ? 'Cesión' : 'Pago'} ${e.fecha ? fecha(e.fecha) : 'sin fecha'} ${plata(e.monto)}`).join(' · ')}</div>` : ''}</div>`).join('')}</details></div>`; }).join('')}
+      ${d.filas.length ? '' : '<div class="card"><div class="msg ok">Laudus y el log coinciden.</div></div>'}`;
   } catch (e) { falla(v, e); }
 }
 
