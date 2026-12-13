@@ -410,6 +410,7 @@ async function vLaudus(v) {
       ['falta_hito', 'Abierta en el log, pagada en Laudus', 'Al log le falta un pago que Laudus ya tiene.'],
       ['revisar', 'El total no coincide', 'Mismo folio con totales distintos: caso a caso.'],
       ['no_en_base', 'Pendiente en Laudus y no está en la base', 'Factura que la base no conoce.'],
+      ['arrastre', 'Arrastre histórico (2019 y antes)', 'Laudus las muestra abiertas y el log las da por pagadas. No van a la cola de cobros.'],
     ];
     const r = d.resumen, ok = r.ok || { n: 0 };
     v.innerHTML = `<div class="card"><h2>Laudus contra el log</h2>
