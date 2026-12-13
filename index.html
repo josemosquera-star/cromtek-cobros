@@ -1,0 +1,455 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Cobros Cromtek</title>
+<link rel="manifest" href="manifest.json">
+<meta name="theme-color" content="#14324a">
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
+<style>
+  :root { --azul:#14324a; --azul2:#1f5a85; --gris:#f2f4f6; --borde:#d6dbe0; --ok:#1b7f4b; --mal:#b3261e; --txt:#1c2733; --amb:#a86400; }
+  * { box-sizing: border-box; }
+  body { margin:0; font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; color:var(--txt); background:var(--gris); font-size:16px; }
+  header { background:var(--azul); color:#fff; padding:12px 16px; display:flex; justify-content:space-between; align-items:center; position:sticky; top:0; z-index:5; }
+  header b { font-size:18px; }
+  header small { opacity:.8; }
+  nav { display:flex; overflow-x:auto; background:#fff; border-bottom:1px solid var(--borde); position:sticky; top:48px; z-index:4; }
+  nav button { flex:1 0 auto; border:0; background:none; padding:12px 14px; font-size:15px; color:#556; border-bottom:3px solid transparent; }
+  nav button.on { color:var(--azul); border-bottom-color:var(--azul2); font-weight:600; }
+  main { padding:14px; max-width:860px; margin:0 auto; }
+  .card { background:#fff; border:1px solid var(--borde); border-radius:10px; padding:14px; margin-bottom:12px; }
+  h2 { font-size:17px; margin:0 0 10px; }
+  h3 { font-size:14px; margin:14px 0 6px; color:#445; }
+  label { display:block; font-size:13px; color:#556; margin:10px 0 4px; }
+  input, select, textarea { width:100%; padding:11px; font-size:16px; border:1px solid var(--borde); border-radius:8px; background:#fff; font-family:inherit; }
+  textarea { min-height:64px; }
+  .fila { display:flex; gap:8px; align-items:flex-end; flex-wrap:wrap; }
+  .fila > * { flex:1 1 140px; min-width:0; }
+  button.p { background:var(--azul2); color:#fff; border:0; border-radius:8px; padding:12px 16px; font-size:16px; font-weight:600; width:100%; margin-top:12px; }
+  button.s { background:#fff; color:var(--azul2); border:1px solid var(--azul2); border-radius:8px; padding:9px 12px; font-size:14px; }
+  button.s.mal { color:var(--mal); border-color:var(--mal); }
+  button:disabled { opacity:.5; }
+  .item { padding:10px 2px; border-bottom:1px solid var(--borde); cursor:pointer; }
+  .item:last-child { border-bottom:0; }
+  .item:active { background:#eef3f8; }
+  .dos { display:flex; justify-content:space-between; gap:10px; align-items:baseline; }
+  .dos > :first-child { min-width:0; overflow-wrap:anywhere; }
+  .num { font-weight:700; font-variant-numeric: tabular-nums; white-space:nowrap; }
+  .desc { font-size:14px; color:#445; overflow-wrap:anywhere; }
+  .muted { color:#778; font-size:13px; }
+  .pill { display:inline-block; font-size:12px; padding:2px 8px; border-radius:20px; background:#e8eef4; color:var(--azul); margin-left:4px; white-space:nowrap; }
+  .pill.mal { background:#fbe9e7; color:var(--mal); } .pill.ok { background:#e6f4ec; color:var(--ok); } .pill.amb { background:#fdf1dc; color:var(--amb); }
+  .seg-A { background:#e6f4ec; color:var(--ok); } .seg-B { background:#e3eefa; color:var(--azul2); } .seg-C { background:#fdf1dc; color:var(--amb); }
+  .seg-D { background:#fbe9e7; color:var(--mal); } .seg-N { background:#eceff2; color:#556; }
+  table { width:100%; border-collapse:collapse; font-size:14px; }
+  td, th { padding:7px 4px; border-bottom:1px solid var(--borde); text-align:left; vertical-align:top; }
+  th { font-size:12px; color:#667; font-weight:600; }
+  td.n, th.n { text-align:right; font-variant-numeric: tabular-nums; white-space:nowrap; }
+  .scroll { overflow-x:auto; }
+  .msg { padding:10px 12px; border-radius:8px; margin:10px 0; font-size:15px; }
+  .msg.ok { background:#e6f4ec; color:var(--ok); } .msg.err { background:#fbe9e7; color:var(--mal); } .msg.info { background:#e8eef4; color:var(--azul); } .msg.amb { background:#fdf1dc; color:var(--amb); }
+  .seg { display:flex; gap:6px; margin-top:6px; flex-wrap:wrap; }
+  .seg button { flex:1 0 auto; padding:9px 10px; border:1px solid var(--borde); background:#fff; border-radius:8px; font-size:14px; }
+  .seg button.on { background:var(--azul2); color:#fff; border-color:var(--azul2); }
+  .oculto { display:none !important; }
+  #login { max-width:380px; margin:40px auto; }
+  .kpis { display:grid; grid-template-columns:repeat(2, 1fr); gap:10px; }
+  @media (min-width:640px) { .kpis { grid-template-columns:repeat(4, 1fr); } }
+  .kpi { background:#fff; border:1px solid var(--borde); border-radius:10px; padding:12px; }
+  .kpi small { display:block; color:#667; font-size:12px; }
+  .kpi b { font-size:20px; font-variant-numeric: tabular-nums; }
+  .kpi span { display:block; font-size:12px; color:#778; }
+  .barra { display:flex; height:16px; border-radius:8px; overflow:hidden; background:#e9edf1; margin:10px 0 6px; }
+  .barra i { display:block; height:100%; }
+  .ley { display:flex; flex-wrap:wrap; gap:4px 12px; font-size:12px; color:#556; }
+  .ley i { display:inline-block; width:10px; height:10px; border-radius:2px; margin-right:4px; vertical-align:-1px; }
+  .t0 { background:#2f9e6b; } .t1 { background:#e0b23c; } .t2 { background:#e08a3c; } .t3 { background:#d2552e; } .t4 { background:#9c1f17; }
+  .dial { width:112px; height:112px; border-radius:50%; display:grid; place-items:center; flex:none; }
+  .dial > div { width:86px; height:86px; border-radius:50%; background:#fff; display:grid; place-items:center; text-align:center; line-height:1.05; }
+  .dial b { font-size:30px; } .dial small { display:block; font-size:11px; color:#667; }
+  .comp { display:grid; grid-template-columns:150px 1fr 44px; gap:8px; align-items:center; font-size:13px; margin:5px 0; }
+  .comp .b { height:8px; background:#e9edf1; border-radius:4px; overflow:hidden; } .comp .b i { display:block; height:100%; background:var(--azul2); }
+  .anios { display:flex; align-items:flex-end; gap:6px; height:120px; padding-top:18px; overflow-x:auto; }
+  .anios div { flex:1 0 34px; text-align:center; font-size:11px; color:#556; display:flex; flex-direction:column; justify-content:flex-end; height:100%; }
+  .anios i { display:block; border-radius:4px 4px 0 0; min-height:2px; }
+  .gest { border-left:3px solid var(--borde); padding:4px 0 4px 10px; margin:8px 0; font-size:14px; overflow-wrap:anywhere; }
+  .gest.cobro, .gest.reitero { border-color:#e08a3c; } .gest.compromiso, .gest.respuesta { border-color:var(--azul2); } .gest.pagada, .gest.abono { border-color:#2f9e6b; }
+  .gest.disputa, .gest.anulada { border-color:var(--mal); }
+  a { color:var(--azul2); }
+  details summary { cursor:pointer; color:var(--azul2); font-size:14px; padding:6px 0; }
+  .volver { background:none; border:0; color:var(--azul2); font-size:15px; padding:0 0 10px; }
+</style>
+</head>
+<body>
+<header><b>Cobros Cromtek</b><small id="quien"></small></header>
+<nav id="nav" class="oculto"></nav>
+<main>
+  <div id="login" class="card oculto">
+    <h2>Entrar</h2>
+    <label>Correo</label><input id="lg-email" type="email" autocomplete="username">
+    <label>Clave</label><input id="lg-clave" type="password" autocomplete="current-password">
+    <button class="p" id="lg-btn">Entrar</button>
+    <div id="lg-msg"></div>
+  </div>
+  <div id="vista"></div>
+</main>
+
+<script>
+const SUPA_URL = 'https://thedsxgoensjweeyhmlt.supabase.co';
+const SUPA_KEY = 'sb_publishable_Dc6Zo4ia2_1hb_PUHShezA_IODC66dc';
+const sb = supabase.createClient(SUPA_URL, SUPA_KEY);
+let YO = null;
+
+const $ = s => document.querySelector(s);
+const h = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+function msg(el, tipo, texto) { if (el) el.innerHTML = `<div class="msg ${tipo}">${h(texto)}</div>`; }
+async function rpc(fn, args) {
+  const { data, error } = await sb.rpc(fn, args || {});
+  if (error) throw new Error(error.message);
+  return data;
+}
+const plata = n => n == null ? '—' : '$' + Math.round(Number(n)).toLocaleString('es-CL');
+const mm = n => { n = Number(n || 0); return n >= 1e9 ? '$' + (n / 1e6).toLocaleString('es-CL', { maximumFractionDigits: 0 }) + 'M' : n >= 1e6 ? '$' + (n / 1e6).toLocaleString('es-CL', { maximumFractionDigits: 1 }) + 'M' : plata(n); };
+const fecha = f => { if (!f) return '—'; const [a, m, d] = String(f).slice(0, 10).split('-'); return `${d}-${m}-${a}`; };
+const hoyISO = (mas = 0) => { const d = new Date(Date.now() + mas * 864e5); return new Date(d.getTime() - d.getTimezoneOffset() * 6e4).toISOString().slice(0, 10); };
+const dias = d => d == null ? '' : d > 0 ? `${d} días vencida` : d === 0 ? 'vence hoy' : `vence en ${-d} días`;
+const pDias = d => d == null ? '' : `<span class="pill ${d > 30 ? 'mal' : d > 0 ? 'amb' : 'ok'}">${dias(d)}</span>`;
+const SEG = { A: 'A · excelente', B: 'B · bueno', C: 'C · vigilar', D: 'D · riesgo', N: 'sin historial' };
+const pSeg = (s, sc) => s ? `<span class="pill seg-${s}">${sc != null ? sc + ' · ' : ''}${s === 'N' ? 'sin historial' : s}</span>` : '';
+const pNiv = n => n ? `<span class="pill mal">Bloqueo N${n}</span>` : '';
+const TG = { aviso: 'Aviso', cobro: 'Cobro', reitero: 'Reitero', respuesta: 'Respuesta', compromiso: 'Compromiso', consulta_interna: 'Consulta interna', disputa: 'Disputa', nota: 'Nota', pagada: 'Pagada', abono: 'Abono', anulada: 'Anulada', cedida: 'Cedida', otro: 'Nota' };
+const TH = { factura_emitida: 'Factura emitida', pago: 'Pago', pago_factoring: 'Cesión a factoring', nota_credito: 'Nota de crédito', ajuste: 'Ajuste' };
+const TRAMOS = [['al_dia', 'Al día', 't0'], ['d1_30', '1 a 30', 't1'], ['d31_60', '31 a 60', 't2'], ['d61_90', '61 a 90', 't3'], ['d90', 'Más de 90', 't4']];
+const esAdmin = () => YO && YO.rol === 'admin';
+
+/* =================== NAVEGACIÓN =================== */
+const VISTAS = {
+  hoy: { t: 'Hoy', f: vHoy }, cobranza: { t: 'Cobranza', f: vCobranza }, clientes: { t: 'Clientes', f: vClientes },
+  bloqueos: { t: 'Bloqueos', f: vBloqueos }, sabana: { t: 'Sábana', f: vSabana }, factoring: { t: 'Factoring', f: vFactoring },
+};
+function pintar() {
+  if (!YO) return;
+  const [k, arg] = decodeURIComponent(location.hash.slice(1) || 'hoy').split('/');
+  const tab = { factura: 'cobranza', cliente: 'clientes' }[k] || (VISTAS[k] ? k : 'hoy');
+  document.querySelectorAll('#nav button').forEach(b => b.classList.toggle('on', b.dataset.k === tab));
+  const c = document.createElement('div');
+  $('#vista').replaceChildren(c);   // contenedor nuevo: lo que llegue tarde de otra vista no pisa esta
+  if (k === 'factura') vFactura(c, Number(arg)); else if (k === 'cliente') vCliente(c, arg); else VISTAS[tab].f(c);
+  scrollTo(0, 0);
+}
+const ir = hash => { if (location.hash === '#' + hash) pintar(); else location.hash = hash; };
+addEventListener('hashchange', pintar);
+function clicks(v) {
+  v.addEventListener('click', e => {
+    const a = e.target.closest('[data-ir]');
+    if (a) { e.preventDefault(); ir(a.dataset.ir); }
+  });
+}
+const cargando = v => { v.innerHTML = '<div class="card muted">Cargando…</div>'; };
+const falla = (v, e) => { v.innerHTML = `<div class="msg err">${h(e.message)}</div>`; };
+
+/* ---- Hoy: indicadores + lista de trabajo ---- */
+async function vHoy(v) {
+  cargando(v); clicks(v);
+  try {
+    const [p, l] = await Promise.all([rpc('cob_panel'), rpc('cob_hoy')]);
+    const tot = TRAMOS.reduce((s, t) => s + Number(p.tramos[t[0]] || 0), 0) || 1;
+    const avisos = [
+      p.propuestas_bloqueo ? `<a href="#" data-ir="bloqueos">${p.propuestas_bloqueo} propuestas de bloqueo por revisar</a>` : '',
+      p.cedidas_vencidas ? `<a href="#" data-ir="factoring">${p.cedidas_vencidas} facturas cedidas vencidas sin pago anotado</a>` : '',
+      p.compromisos_vencidos ? `${p.compromisos_vencidos} compromisos de pago incumplidos` : ''].filter(Boolean);
+    const activas = l.filter(x => !x.antigua), antiguas = l.filter(x => x.antigua);
+    const grupos = {}; activas.forEach(x => (grupos[x.paso] = grupos[x.paso] || []).push(x));
+    const fila = x => `<div class="item" data-ir="factura/${x.folio}"><div class="dos"><b>${h(x.cliente)}</b><span class="num">${plata(x.saldo)}</span></div>
+      <div class="desc">FV ${x.folio} ${pDias(x.dias)} ${pSeg(x.segmento, x.score)} ${pNiv(x.nivel)}</div>
+      ${x.ultima ? `<div class="muted">Última gestión ${fecha(x.ultima.fecha)}: ${h(x.ultima.texto)}</div>` : '<div class="muted">Sin gestiones anotadas</div>'}</div>`;
+    v.innerHTML = `
+      <div class="kpis">
+        <div class="kpi"><small>Por cobrar</small><b>${mm(p.saldo)}</b><span>${p.abiertas} facturas</span></div>
+        <div class="kpi"><small>Vencido (cobranza directa)</small><b style="color:var(--mal)">${mm(p.vencido)}</b><span>${p.n_vencidas} facturas</span></div>
+        <div class="kpi"><small>Vencido hace más de 90 días</small><b>${mm(p.tramos.d90)}</b><span>${Math.round(100 * p.tramos.d90 / tot)}% de la cartera directa</span></div>
+        <div class="kpi"><small>Días de venta por cobrar</small><b>${p.dso ?? '—'}</b><span>cartera ÷ ventas de 90 días</span></div>
+      </div>
+      <div class="card" style="margin-top:12px"><h2>Cartera directa por antigüedad</h2>
+        <div class="barra">${TRAMOS.map(t => `<i class="${t[2]}" style="width:${100 * p.tramos[t[0]] / tot}%"></i>`).join('')}</div>
+        <div class="ley">${TRAMOS.map(t => `<span><i class="${t[2]}"></i>${t[1]}: <b>${mm(p.tramos[t[0]])}</b></span>`).join('')}</div>
+        <div class="muted" style="margin-top:8px">En factoring: ${mm(p.cedido)} · Último hito del log: ${fecha(p.ultimo_hito)}</div>
+        ${avisos.length ? `<div class="msg amb">${avisos.join(' · ')}</div>` : ''}
+      </div>
+      <div class="card"><h2>Para hacer hoy <span class="pill">${activas.length}</span></h2>
+        <div class="muted">Facturas de cobranza directa cuya próxima revisión ya llegó, ordenadas por monto, atraso y riesgo del cliente.</div></div>
+      ${Object.entries(grupos).map(([paso, xs]) => `<div class="card"><h2>${h(paso)} <span class="pill">${xs.length}</span> <span class="muted">${mm(xs.reduce((s, x) => s + x.saldo, 0))}</span></h2>${xs.map(fila).join('')}</div>`).join('')}
+      ${antiguas.length ? `<div class="card"><details><summary>Deuda antigua, más de un año vencida (${antiguas.length} · ${mm(antiguas.reduce((s, x) => s + x.saldo, 0))})</summary>
+        <div class="muted">Candidatas a castigo o limpieza: revisar si están pagadas, anuladas o son incobrables.</div>${antiguas.map(fila).join('')}</details></div>` : ''}`;
+  } catch (e) { falla(v, e); }
+}
+
+/* ---- Cobranza: la planilla ---- */
+let FILTRO = { q: '', tramo: '', canal: '' };
+async function vCobranza(v) {
+  clicks(v);
+  v.innerHTML = `<div class="card"><div class="fila">
+      <div><label>Buscar cliente, FV, RUT, OC o división</label><input id="co-q" value="${h(FILTRO.q)}" autocomplete="off"></div>
+      <div><label>Antigüedad</label><select id="co-t"><option value="">Todas</option>${TRAMOS.map(t => `<option value="${t[0]}">${t[1]}${t[0] === 'al_dia' ? '' : ' días'}</option>`).join('')}</select></div>
+      <div><label>Canal</label><select id="co-c"><option value="">Todos</option><option value="cobranza">Cobranza directa</option><option value="factoring">Factoring</option></select></div>
+    </div></div><div id="co-res"></div>`;
+  $('#co-t').value = FILTRO.tramo; $('#co-c').value = FILTRO.canal;
+  let turno = 0;
+  const buscar = async () => {
+    const yo = ++turno; const r = v.querySelector('#co-res');
+    FILTRO = { q: $('#co-q').value.trim(), tramo: $('#co-t').value, canal: $('#co-c').value };
+    r.innerHTML = '<div class="card muted">Buscando…</div>';
+    try {
+      const l = await rpc('cob_cobranza', { p_q: FILTRO.q, p_tramo: FILTRO.tramo, p_canal: FILTRO.canal });
+      if (yo !== turno) return;
+      r.innerHTML = `<div class="card"><h2>${l.length} facturas abiertas <span class="muted">${mm(l.reduce((s, x) => s + x.saldo, 0))}</span></h2>
+        ${l.map(x => `<div class="item" data-ir="factura/${x.folio}"><div class="dos"><b>${h(x.cliente)}</b><span class="num">${plata(x.saldo)}</span></div>
+          <div class="desc">FV ${x.folio} · vence ${fecha(x.vcto)} ${pDias(x.dias)} ${pSeg(x.segmento)} ${pNiv(x.nivel)}${/^cobranza/i.test(x.canal) ? '' : `<span class="pill">${h(x.canal)}</span>`}</div>
+          <div class="muted">${[x.division, x.oc ? 'OC ' + x.oc : '', x.vendedor, x.proxima ? 'Próx. revisión: ' + x.proxima : ''].filter(Boolean).map(h).join(' · ')}</div></div>`).join('') || '<div class="muted">Nada con ese filtro.</div>'}</div>`;
+    } catch (e) { if (yo === turno) falla(r, e); }
+  };
+  let t; $('#co-q').oninput = () => { clearTimeout(t); t = setTimeout(buscar, 350); };
+  $('#co-t').onchange = buscar; $('#co-c').onchange = buscar;
+  buscar();
+}
+
+/* ---- Ficha de factura ---- */
+async function vFactura(v, folio, aviso) {
+  cargando(v); clicks(v);
+  try {
+    const d = await rpc('cob_factura', { p_folio: folio }), f = d.f;
+    const directa = /^cobranza/i.test(f.canal);
+    v.innerHTML = `<button class="volver" data-ir="cobranza">‹ Cobranza</button>
+      ${aviso ? `<div class="msg ok">${h(aviso)}</div>` : ''}
+      <div class="card"><div class="dos"><h2>FV ${f.folio} <span class="pill ${f.cerrada ? 'ok' : ''}">${h(f.estado)}</span></h2><span class="num" style="font-size:20px">${plata(f.saldo)}</span></div>
+        <div><a href="#" data-ir="cliente/${h(f.rut)}"><b>${h(f.razon_social)}</b></a> ${pSeg(d.score?.segmento, d.score?.score)} ${pNiv(d.cliente?.nivel)}</div>
+        <div class="desc">${[f.division, f.oc_cliente ? 'OC ' + f.oc_cliente : '', f.vendedor].filter(Boolean).map(h).join(' · ')}</div>
+        <div class="scroll"><table style="margin-top:8px"><tr><th>Emisión</th><th>Vence</th><th class="n">Total</th><th class="n">Pagado</th><th class="n">NC</th><th class="n">Cedido</th></tr>
+          <tr><td>${fecha(f.fecha_emision)}</td><td>${fecha(f.fecha_vcto)}</td><td class="n">${plata(f.total)}</td><td class="n">${plata(f.pagado)}</td><td class="n">${plata(f.nc)}</td><td class="n">${plata(f.factoring)}</td></tr></table></div>
+        ${f.cerrada ? '' : `<div style="margin-top:8px">${pDias(f.atraso_dias)} ${directa ? '' : `<span class="pill">${h(f.canal)}</span>`}</div><div class="msg info"><b>Paso sugerido:</b> ${h(d.paso)}</div>`}
+        ${d.cliente?.notas ? `<div class="msg amb">${h(d.cliente.notas)}</div>` : ''}
+        ${d.cesion ? `<div class="msg ${d.cesion.estado === 'vencida sin pago' ? 'amb' : 'info'}">Cedida a <b>${h(d.cesion.factoring)}</b>${d.cesion.fecha_cesion ? ' el ' + fecha(d.cesion.fecha_cesion) : ''} · vence con el factoring ${fecha(d.cesion.vcto_factoring)} · ${h(d.cesion.estado)}</div>` : ''}
+        ${d.cuotas.length ? `<h3>Cuotas</h3><table>${d.cuotas.map(q => `<tr><td>${q.n} de ${q.de}</td><td>${fecha(q.vence)}</td><td class="n">${plata(q.monto)}</td><td>${h(q.estado)}</td></tr>`).join('')}</table>` : ''}
+      </div>
+      ${f.cerrada ? '' : `<div class="card"><h2>Anotar gestión</h2>
+        <div class="seg" id="g-tipo">${['aviso', 'cobro', 'reitero', 'respuesta', 'compromiso', 'disputa', 'nota'].map((t, i) => `<button data-t="${t}" class="${i === 1 ? 'on' : ''}">${TG[t]}</button>`).join('')}</div>
+        <div class="fila">
+          <div><label>Canal</label><select id="g-canal"><option value="mail">Correo</option><option value="telefono">Teléfono</option><option value="whatsapp">WhatsApp</option><option value="portal">Portal del cliente</option><option value="presencial">Presencial</option></select></div>
+          <div><label>Con quién</label><select id="g-con"><option value="">(sin indicar)</option>${d.contactos.map(c => `<option value="${c.id}">${h(c.nombre ? c.nombre + ' · ' : '')}${h(c.email)}</option>`).join('')}</select></div>
+        </div>
+        <label>Qué pasó</label><textarea id="g-txt" placeholder="Ej.: Dino confirma pago para el viernes"></textarea>
+        <div class="fila" id="g-comp" style="display:none">
+          <div><label>Fecha comprometida</label><input type="date" id="g-fc"></div>
+          <div><label>Monto comprometido</label><input type="number" id="g-mc" value="${f.saldo}" inputmode="numeric"></div>
+        </div>
+        <label>Próxima revisión</label><input type="date" id="g-prox" value="${hoyISO(7)}">
+        <button class="p" id="g-ok">Guardar gestión</button><div id="g-msg"></div></div>`}
+      <div class="card"><h2>Hitos de la factura <span class="muted">(log)</span></h2>
+        <div class="scroll"><table><tr><th>Fecha</th><th>Hito</th><th class="n">Monto</th><th>Origen</th></tr>
+        ${d.hitos.map(x => `<tr><td>${fecha(x.fecha)}</td><td>${TH[x.tipo] || h(x.tipo)}${x.entidad ? ' · ' + h(x.entidad) : ''}</td><td class="n">${plata(x.monto)}</td><td class="muted">${h(x.fuente)}</td></tr>`).join('')}</table></div>
+        ${esAdmin() && !f.cerrada ? `<details><summary>Registrar un pago, abono, nota de crédito o cesión</summary>
+          <div class="fila"><div><label>Hito</label><select id="h-tipo"><option value="pago">Pago o abono</option><option value="nota_credito">Nota de crédito</option><option value="pago_factoring">Cesión a factoring</option></select></div>
+            <div><label>Fecha</label><input type="date" id="h-fecha" value="${hoyISO()}" max="${hoyISO()}"></div>
+            <div><label>Monto</label><input type="number" id="h-monto" value="${f.saldo}" inputmode="numeric"></div></div>
+          <div id="h-ent-w" style="display:none"><label>Factoring</label><input id="h-ent" placeholder="Scty, Vantrust, ACF…"></div>
+          <label>Nota (opcional)</label><input id="h-nota" placeholder="N° de cobro Laudus, N° de NC…">
+          <button class="p" id="h-ok">Registrar hito</button><div class="muted">El log no se edita: un error se corrige con otro hito.</div><div id="h-msg"></div></details>` : ''}
+      </div>
+      <div class="card"><h2>Bitácora <span class="pill">${d.gestiones.length}</span></h2>
+        ${d.gestiones.map(g => `<div class="gest ${h(g.tipo || '')}"><b>${fecha(g.fecha)}</b> · ${TG[g.tipo] || 'Nota'} <span class="muted">${h(g.quien)}${g.canal ? ' · ' + h(g.canal) : ''}</span>
+          <div>${h(g.texto)}</div>${g.compromiso ? `<div class="muted">Compromiso: ${fecha(g.compromiso)}${g.monto ? ' · ' + plata(g.monto) : ''}</div>` : ''}</div>`).join('') || '<div class="muted">Sin gestiones.</div>'}</div>
+      <div class="card"><h2>A quién cobrar</h2>
+        ${d.contactos.map(c => `<div class="item" style="cursor:default"><a href="mailto:${h(c.email)}?subject=${encodeURIComponent('Factura ' + f.folio + ' - Cromtek')}">${h(c.email)}</a>${c.rol ? `<span class="pill">${h(c.rol)}</span>` : ''}<div class="muted">${[c.nombre, c.ultima ? 'visto por última vez en ' + fecha(c.ultima) : ''].filter(Boolean).map(h).join(' · ')}</div></div>`).join('') || '<div class="muted">Sin contactos registrados.</div>'}
+        ${d.contacto_txt ? `<details><summary>Nota original de contactos</summary><div class="desc" style="white-space:pre-wrap">${h(d.contacto_txt)}</div></details>` : ''}</div>`;
+    const gt = v.querySelector('#g-tipo');
+    if (gt) {
+      let tipo = 'cobro';
+      gt.onclick = e => { const b = e.target.closest('button'); if (!b) return; tipo = b.dataset.t; gt.querySelectorAll('button').forEach(x => x.classList.toggle('on', x === b)); v.querySelector('#g-comp').style.display = tipo === 'compromiso' ? '' : 'none'; };
+      v.querySelector('#g-ok').onclick = async ev => {
+        ev.target.disabled = true;
+        try {
+          await rpc('cob_gestion', { p_folio: folio, p_tipo: tipo, p_texto: $('#g-txt').value, p_canal: $('#g-canal').value, p_contacto_id: $('#g-con').value ? Number($('#g-con').value) : null,
+            p_fecha_compromiso: tipo === 'compromiso' ? ($('#g-fc').value || null) : null, p_monto_compromiso: tipo === 'compromiso' && $('#g-mc').value ? Number($('#g-mc').value) : null, p_proxima: $('#g-prox').value || null });
+          vFactura(v, folio, 'Gestión guardada.');
+        } catch (e) { msg($('#g-msg'), 'err', e.message); ev.target.disabled = false; }
+      };
+    }
+    const ht = v.querySelector('#h-tipo');
+    if (ht) {
+      ht.onchange = () => { v.querySelector('#h-ent-w').style.display = ht.value === 'pago_factoring' ? '' : 'none'; };
+      v.querySelector('#h-ok').onclick = async ev => {
+        const monto = Number($('#h-monto').value);
+        if (!confirm(`Registrar ${TH[ht.value]} por ${plata(monto)} en la FV ${folio}? No se puede borrar.`)) return;
+        ev.target.disabled = true;
+        try {
+          const r = await rpc('cob_hito', { p_folio: folio, p_tipo: ht.value, p_fecha: $('#h-fecha').value, p_monto: monto, p_entidad: $('#h-ent').value || null, p_nota: $('#h-nota').value || null });
+          vFactura(v, folio, `Hito registrado. Saldo: ${plata(r.saldo)}. Recuerda que Laudus se actualiza aparte.`);
+        } catch (e) { msg($('#h-msg'), 'err', e.message); ev.target.disabled = false; }
+      };
+    }
+  } catch (e) { falla(v, e); }
+}
+
+/* ---- Clientes: buscador + ficha ---- */
+let ULT_Q = '';
+async function vClientes(v) {
+  clicks(v);
+  v.innerHTML = `<div class="card"><h2>Buscar un cliente</h2><input id="cl-q" placeholder="Nombre, RUT, sede o dominio del correo" value="${h(ULT_Q)}" autocomplete="off">
+    <div class="muted" style="margin-top:6px">Muestra cómo ha pagado, cuánto cuesta cobrarle y si está bloqueado.</div></div><div id="cl-res"></div>`;
+  let turno = 0, t;
+  const buscar = async () => {
+    const yo = ++turno, q = $('#cl-q').value.trim(), r = v.querySelector('#cl-res'); ULT_Q = q;
+    if (q.length < 2) { r.innerHTML = ''; return; }
+    try {
+      const l = await rpc('cob_clientes', { p_q: q });
+      if (yo !== turno) return;
+      r.innerHTML = `<div class="card">${l.map(x => `<div class="item" data-ir="cliente/${h(x.rut)}"><div class="dos"><b>${h(x.cliente)}</b><span>${pSeg(x.segmento, x.score)}</span></div>
+        <div class="muted">${h(x.rut_fmt)} · ${x.n || 0} facturas${x.saldo ? ' · por cobrar ' + plata(x.saldo) : ''}${x.vencido ? ` · <span style="color:var(--mal)">vencido ${plata(x.vencido)}</span>` : ''} ${pNiv(x.nivel)}</div></div>`).join('') || '<div class="muted">No encontré clientes con eso.</div>'}</div>`;
+    } catch (e) { if (yo === turno) falla(r, e); }
+  };
+  $('#cl-q').oninput = () => { clearTimeout(t); t = setTimeout(buscar, 300); };
+  if (ULT_Q) buscar(); else $('#cl-q').focus();
+}
+
+async function vCliente(v, rut, aviso) {
+  cargando(v); clicks(v);
+  try {
+    const c = await rpc('cob_cliente', { p_rut: rut }), d = c.detalle || {};
+    const col = { A: '#1b7f4b', B: '#1f5a85', C: '#a86400', D: '#b3261e', N: '#8a949e' }[c.segmento];
+    const comp = [['Puntualidad', d.puntualidad, 40], ['Paga a tiempo', d.a_tiempo, 15], ['Esfuerzo de cobranza', d.esfuerzo, 15], ['Deuda viva', d.deuda, 20], ['Hechos graves', d.graves, 10]];
+    const maxA = Math.max(30, ...c.anios.map(a => a.atraso || 0));
+    v.innerHTML = `<button class="volver" data-ir="clientes">‹ Clientes</button>
+      ${aviso ? `<div class="msg ok">${h(aviso)}</div>` : ''}
+      <div class="card"><h2>${h(c.cliente)}</h2><div class="muted">${h(c.rut_fmt)}${c.sedes.length ? ' · Sedes: ' + c.sedes.map(s => h(s.nombre)).join(', ') : ''}</div>
+        ${c.bloqueo ? `<div class="msg err"><b>${h(c.bloqueo.condicion)}</b> · desde ${h(c.bloqueo.desde || '')}${c.bloqueo.motivo ? ' · ' + h(c.bloqueo.motivo) : ''}${c.bloqueo.notas ? '<br>' + h(c.bloqueo.notas) : ''}</div>` : ''}
+        <div style="display:flex; gap:14px; align-items:center; margin-top:10px">
+          <div class="dial" style="background:conic-gradient(${col} ${(c.score ?? 0) * 3.6}deg, #e9edf1 0)"><div><div><b style="color:${col}">${c.score ?? '—'}</b><small>${SEG[c.segmento]}</small></div></div></div>
+          <div style="min-width:0"><div style="font-size:16px">${h(c.frase)}</div></div>
+        </div>
+        <div class="msg info"><b>Qué hacer:</b> ${h(c.recomendacion)}</div>
+        ${c.score != null ? `<h3>De dónde sale el puntaje</h3>${comp.map(([n, val, mx]) => `<div class="comp"><span>${n}</span><span class="b"><i style="width:${100 * (val || 0) / mx}%"></i></span><span class="num">${val ?? 0}/${mx}</span></div>`).join('')}
+          <div class="muted">Lo de los últimos 12 meses pesa más que lo antiguo.${c.tendencia ? ' Tendencia: ' + h(c.tendencia) + '.' : ''}</div>` : '<div class="muted">Menos de 3 facturas pagadas con fecha conocida: todavía no hay puntaje.</div>'}
+      </div>
+      <div class="card"><h2>Cómo ha pagado, año a año</h2>
+        <div class="anios">${c.anios.map(a => `<div title="${a.n} facturas"><span>${a.atraso ?? '–'}d</span><i style="height:${Math.max(2, 78 * (a.atraso || 0) / maxA)}px; background:${(a.atraso || 0) > 30 ? '#d2552e' : (a.atraso || 0) > 10 ? '#e0b23c' : '#2f9e6b'}"></i><b>${a.anio}</b><span>${a.n} fact.</span></div>`).join('')}</div>
+        <div class="muted">Días promedio de atraso al pagar (cobranza directa) y facturas emitidas por año.</div>
+        <div class="scroll"><table style="margin-top:8px"><tr><th>Año</th><th class="n">Facturas</th><th class="n">Facturado</th><th class="n">Atraso prom.</th><th class="n">Hubo que cobrar</th><th class="n">Cedidas</th></tr>
+        ${c.anios.slice().reverse().map(a => `<tr><td>${a.anio}</td><td class="n">${a.n}</td><td class="n">${mm(a.facturado)}</td><td class="n">${a.atraso ?? '—'}</td><td class="n">${a.cobradas}</td><td class="n">${a.cedidas}</td></tr>`).join('')}</table></div></div>
+      ${c.abiertas.length ? `<div class="card"><h2>Debe hoy <span class="pill">${c.abiertas.length}</span> <span class="muted">${plata(d.saldo)}</span></h2>
+        ${c.abiertas.map(x => `<div class="item" data-ir="factura/${x.folio}"><div class="dos"><span>FV ${x.folio} · vence ${fecha(x.vcto)} ${pDias(x.dias)}</span><span class="num">${plata(x.saldo)}</span></div></div>`).join('')}</div>` : ''}
+      <div class="card"><h2>Últimas facturas</h2><div class="scroll"><table><tr><th>FV</th><th>Emisión</th><th class="n">Total</th><th>Estado</th><th class="n">Atraso</th><th class="n">Cobros</th></tr>
+        ${c.ultimas.map(x => `<tr class="item" data-ir="factura/${x.folio}"><td>${x.folio}</td><td>${fecha(x.emision)}</td><td class="n">${plata(x.total)}</td><td>${h(x.estado)}</td><td class="n">${x.atraso == null ? '—' : Math.max(x.atraso, 0) + ' d'}</td><td class="n">${x.n_cobros || ''}</td></tr>`).join('')}</table></div></div>
+      <div class="card"><h2>Gestiones recientes</h2>${c.gestiones.map(g => `<div class="gest ${h(g.tipo)}"><b>${fecha(g.fecha)}</b> · FV ${g.folio} · ${TG[g.tipo] || 'Nota'}<div>${h(g.texto)}</div></div>`).join('') || '<div class="muted">Nunca ha habido que gestionarle un cobro.</div>'}</div>
+      <div class="card"><h2>Contactos</h2>${c.contactos.map(k => `<div class="item" style="cursor:default"><a href="mailto:${h(k.email)}">${h(k.email)}</a>${k.rol ? `<span class="pill">${h(k.rol)}</span>` : ''}<div class="muted">${[k.sede, k.ultima ? 'última factura ' + fecha(k.ultima) : ''].filter(Boolean).map(h).join(' · ')}</div></div>`).join('') || '<div class="muted">Sin contactos.</div>'}</div>
+      <div class="card"><h2>Bloqueo</h2>
+        ${c.bloqueos_hist.map(b => `<div class="gest ${b.tipo === 'desbloqueo' ? 'pagada' : 'disputa'}"><b>${fecha(b.fecha)}</b> · ${h(b.tipo)}${b.nivel ? ' nivel ' + b.nivel : ''}${b.sede ? ' · sede ' + h(b.sede) : ''} <span class="muted">${h(b.usuario)}</span><div>${[b.motivo, b.detalle].filter(Boolean).map(h).join(' · ')}</div></div>`).join('') || '<div class="muted">Nunca ha estado bloqueado.</div>'}
+        ${esAdmin() ? `<details><summary>${c.bloqueo ? 'Cambiar nivel o desbloquear' : 'Bloquear este cliente'}</summary>
+          <label>Nivel</label><select id="b-niv"><option value="1">Nivel 1 · Revisar caso a caso</option><option value="3">Nivel 3 · Solo pago contado</option><option value="4">Nivel 4 · Deuda vigente / incobrable</option></select>
+          ${c.sedes.length ? `<label>Aplica a</label><select id="b-sede"><option value="">Todo el RUT</option>${c.sedes.map(s => `<option value="${h(s.sede)}">Solo ${h(s.nombre)}</option>`).join('')}</select>` : ''}
+          <label>Motivo</label><input id="b-mot" placeholder="Ej.: 3 reiteros sin respuesta, FV 10286 vencida 300 días">
+          <div class="fila"><button class="s mal" id="b-ok">Bloquear / cambiar nivel</button>${c.bloqueo ? '<button class="s" id="b-des">Desbloquear</button>' : ''}</div><div id="b-msg"></div></details>` : ''}</div>`;
+    const sede = () => v.querySelector('#b-sede')?.value || '';
+    const accion = async (fn, args, ev) => { ev.target.disabled = true; try { const r = await rpc(fn, args); vCliente(v, rut, 'Listo. ' + (r.laudus || '')); } catch (e) { msg($('#b-msg'), 'err', e.message); ev.target.disabled = false; } };
+    if (v.querySelector('#b-ok')) v.querySelector('#b-ok').onclick = ev => accion('cob_bloquear', { p_rut: rut, p_nivel: Number($('#b-niv').value), p_motivo: $('#b-mot').value, p_sede: sede() }, ev);
+    if (v.querySelector('#b-des')) v.querySelector('#b-des').onclick = ev => accion('cob_desbloquear', { p_rut: rut, p_motivo: $('#b-mot').value, p_sede: sede() }, ev);
+  } catch (e) { falla(v, e); }
+}
+
+/* ---- Bloqueos ---- */
+async function vBloqueos(v, aviso) {
+  cargando(v); clicks(v);
+  try {
+    const d = await rpc('cob_bloqueos');
+    const REG = { deuda_viva: 'Deuda viva', cuesta_cobrar: 'Cuesta cobrar', anulada_no_pago: 'Anulada por no pago' };
+    const det = p => p.regla === 'deuda_viva' ? `${plata(p.detalle.saldo_vencido)} vencido, lo más antiguo hace ${p.detalle.peor_dias} días (FV ${(p.detalle.folios || []).join(', ')})`
+      : `Hubo que cobrar ${p.detalle.hubo_que_cobrar} de ${p.detalle.facturas} facturas; hasta ${p.detalle.max_cobros_una_factura} cobros en una; ${p.detalle.dias_cobro_a_pago ?? '?'} días del primer cobro al pago`;
+    v.innerHTML = `${aviso ? `<div class="msg ok">${h(aviso)}</div>` : ''}
+      <div class="card"><h2>Propuestas del sistema <span class="pill">${d.propuestas.length}</span></h2>
+        <div class="muted">El sistema propone; bloquea una persona. Reglas: factura vencida más de 45 días, o cliente al que cuesta cobrarle.</div>
+        ${d.propuestas.map(p => `<div class="item" style="cursor:default" data-p="${p.id}"><div class="dos"><a href="#" data-ir="cliente/${h(p.rut)}"><b>${h(p.cliente)}</b></a><span>${pSeg(p.segmento, p.score)}</span></div>
+          <div class="desc"><span class="pill amb" style="margin-left:0">${REG[p.regla] || h(p.regla)}</span> ${h(det(p))}</div>
+          ${esAdmin() ? `<div class="fila" style="margin-top:6px"><select data-n><option value="1">Nivel 1 · caso a caso</option><option value="3">Nivel 3 · solo contado</option><option value="4">Nivel 4 · deuda vigente</option></select>
+            <button class="s mal" data-acc="si">Bloquear</button><button class="s" data-acc="no">Descartar</button></div>` : ''}</div>`).join('') || '<div class="muted">Nada pendiente.</div>'}
+        ${esAdmin() ? '<button class="s" id="bl-rec" style="margin-top:10px">Recalcular puntajes y propuestas</button><div id="bl-msg"></div>' : ''}</div>
+      ${[4, 3, 1, 2].map(n => { const xs = d.vigentes.filter(b => b.nivel === n); return xs.length ? `<div class="card"><h2>${h(xs[0].condicion)} <span class="pill">${xs.length}</span></h2>
+        ${n === 2 ? '<div class="muted">Bloqueos por HES: los maneja facturación, aquí solo se muestran.</div>' : ''}
+        ${xs.map(b => `<div class="item" data-ir="cliente/${h(b.rut)}"><div class="dos"><b>${h(b.cliente)}</b><span>${pSeg(b.segmento, b.score)}</span></div>
+          <div class="muted">Desde ${h(b.desde || '')}${b.sede ? ' · solo sede ' + h(b.sede_nombre || b.sede) : ''}${b.motivo ? ' · ' + h(b.motivo) : ''}${b.saldo_vencido ? ` · <span style="color:var(--mal)">vencido ${plata(b.saldo_vencido)}</span>` : ''}</div></div>`).join('')}</div>` : ''; }).join('')}`;
+    v.addEventListener('click', async e => {
+      const b = e.target.closest('[data-acc]'); if (!b) return;
+      const fila = b.closest('[data-p]'), p = d.propuestas.find(x => x.id === Number(fila.dataset.p));
+      b.disabled = true;
+      try {
+        if (b.dataset.acc === 'si') { const r = await rpc('cob_bloquear', { p_rut: p.rut, p_nivel: Number(fila.querySelector('[data-n]').value), p_motivo: (REG[p.regla] || p.regla) + ': ' + det(p), p_sede: '', p_propuesta_id: p.id }); vBloqueos(v, `${p.cliente} quedó bloqueado. ${r.laudus || ''}`); }
+        else { await rpc('cob_descartar_propuesta', { p_id: p.id, p_nota: null }); vBloqueos(v, `Propuesta de ${p.cliente} descartada.`); }
+      } catch (err) { alert(err.message); b.disabled = false; }
+    });
+    const rec = v.querySelector('#bl-rec');
+    if (rec) rec.onclick = async () => { rec.disabled = true; try { const r = await rpc('cob_recalcular'); vBloqueos(v, `Recalculado: ${r.scores.clientes} clientes con puntaje, ${r.bloqueos.pendientes} propuestas pendientes.`); } catch (e) { msg($('#bl-msg'), 'err', e.message); rec.disabled = false; } };
+  } catch (e) { falla(v, e); }
+}
+
+/* ---- Sábana: el log de hitos ---- */
+async function vSabana(v) {
+  clicks(v);
+  v.innerHTML = `<div class="card"><h2>Log de hitos</h2><div class="fila">
+      <div><label>N° de factura, cliente o RUT</label><input id="lo-q" autocomplete="off"></div>
+      <div><label>Hito</label><select id="lo-t"><option value="">Todos</option>${Object.entries(TH).map(([k, t]) => `<option value="${k}">${t}</option>`).join('')}</select></div></div>
+    <div class="muted" style="margin-top:6px">Cada factura emitida, pago, abono, nota de crédito y cesión, en orden. No se edita ni se borra. Se muestran los 300 más recientes.</div></div><div id="lo-res"></div>`;
+  let turno = 0, t;
+  const buscar = async () => {
+    const yo = ++turno, r = v.querySelector('#lo-res'); r.innerHTML = '<div class="card muted">Buscando…</div>';
+    try {
+      const l = await rpc('cob_log', { p_q: $('#lo-q').value.trim(), p_tipo: $('#lo-t').value });
+      if (yo !== turno) return;
+      r.innerHTML = `<div class="card"><div class="scroll"><table><tr><th>Fecha</th><th>FV</th><th>Hito</th><th class="n">Monto</th><th>Cliente</th><th>Origen</th></tr>
+        ${l.map(x => `<tr class="item" data-ir="factura/${x.folio}"><td>${fecha(x.fecha)}</td><td>${x.folio}</td><td>${TH[x.tipo] || h(x.tipo)}${x.entidad ? ' · ' + h(x.entidad) : ''}</td><td class="n">${plata(x.monto)}</td><td>${h(x.cliente || '')}</td><td class="muted">${h(x.fuente)}</td></tr>`).join('')}</table></div>
+        ${l.length ? '' : '<div class="muted">Sin hitos con ese filtro.</div>'}</div>`;
+    } catch (e) { if (yo === turno) falla(r, e); }
+  };
+  $('#lo-q').oninput = () => { clearTimeout(t); t = setTimeout(buscar, 350); }; $('#lo-t').onchange = buscar;
+  buscar();
+}
+
+/* ---- Factoring ---- */
+async function vFactoring(v) {
+  cargando(v); clicks(v);
+  try {
+    const d = await rpc('cob_factoring'), venc = d.abiertas.filter(x => x.estado === 'vencida sin pago'), vig = d.abiertas.filter(x => x.estado === 'vigente');
+    const fila = x => `<div class="item" data-ir="factura/${x.folio}"><div class="dos"><b>${h(x.cliente)}</b><span class="num">${plata(x.monto)}</span></div>
+      <div class="desc">FV ${x.folio} · ${h(x.factoring)} · vence ${fecha(x.vcto)} ${pDias(x.dias)}</div></div>`;
+    v.innerHTML = `<div class="card"><h2>Cedidas vencidas sin pago anotado <span class="pill mal">${venc.length}</span> <span class="muted">${mm(venc.reduce((s, x) => s + x.monto, 0))}</span></h2>
+        <div class="muted">El cliente debía pagarle al factoring y no hay pago registrado. Si no paga, el factoring puede devolverla. Últimos 2 años.</div>${venc.map(fila).join('') || '<div class="muted">Ninguna.</div>'}</div>
+      <div class="card"><h2>Cedidas por vencer <span class="pill">${vig.length}</span></h2>${vig.map(fila).join('') || '<div class="muted">Ninguna.</div>'}</div>
+      <div class="card"><h2>Por factoring, últimos 12 meses</h2><div class="scroll"><table><tr><th>Factoring</th><th class="n">Facturas</th><th class="n">Monto</th><th class="n">Vencidas</th><th class="n">Atraso prom. del cliente</th></tr>
+        ${d.por_factoring.map(x => `<tr><td>${h(x.factoring)}</td><td class="n">${x.n}</td><td class="n">${mm(x.monto)}</td><td class="n">${x.vencidas || ''}</td><td class="n">${x.atraso_prom == null ? '—' : x.atraso_prom + ' d'}</td></tr>`).join('')}</table></div></div>`;
+  } catch (e) { falla(v, e); }
+}
+
+/* =================== ARRANQUE =================== */
+async function arrancar() {
+  const { data: { session } } = await sb.auth.getSession();
+  if (!session) { YO = null; $('#login').classList.remove('oculto'); $('#nav').classList.add('oculto'); $('#vista').innerHTML = ''; $('#quien').textContent = ''; return; }
+  try {
+    YO = await rpc('cob_yo');
+    if (!YO) throw new Error('Tu usuario no está habilitado en Cobros');
+  } catch (e) { $('#login').classList.remove('oculto'); msg($('#lg-msg'), 'err', e.message); await sb.auth.signOut(); return; }
+  $('#login').classList.add('oculto');
+  $('#quien').innerHTML = `${h(YO.nombre)} · <a href="#" id="salir" style="color:#cfe">salir</a>`;
+  $('#salir').onclick = async e => { e.preventDefault(); await sb.auth.signOut(); arrancar(); };
+  $('#nav').innerHTML = Object.entries(VISTAS).map(([k, x]) => `<button data-k="${k}">${x.t}</button>`).join('');
+  $('#nav').classList.remove('oculto');
+  $('#nav').onclick = e => { const b = e.target.closest('button'); if (b) ir(b.dataset.k); };
+  pintar();
+}
+$('#lg-btn').onclick = async () => {
+  const { error } = await sb.auth.signInWithPassword({ email: $('#lg-email').value.trim(), password: $('#lg-clave').value });
+  if (error) { msg($('#lg-msg'), 'err', 'Correo o clave incorrectos'); return; }
+  $('#lg-msg').innerHTML = ''; arrancar();
+};
+$('#lg-clave').addEventListener('keydown', e => { if (e.key === 'Enter') $('#lg-btn').click(); });
+arrancar();
+</script>
+</body>
+</html>
