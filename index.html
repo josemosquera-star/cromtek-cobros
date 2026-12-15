@@ -363,12 +363,17 @@ async function vAbonos(v, aviso) {
     const l = await rpc('cob_abonos');
     const pend = l.filter(x => ['pendiente', 'propuesto', 'revision_manual'].includes(x.estado)), conf = l.filter(x => x.estado === 'confirmado'), exc = l.filter(x => x.estado === 'excluido'), env = l.filter(x => x.estado === 'enviado_laudus');
     const suma = xs => mm(xs.reduce((s, x) => s + x.monto, 0));
+    const pistas = x => (x.pistas || []).map(p => `<div class="desc" style="border-left:3px solid #c9d3df; padding-left:8px; margin-top:4px">${p.dominio ? '<b>@' + h(p.dominio) + '</b> · ' : ''}${h(p.texto)}</div>`).join('');
+    const etiquetas = x => `${x.nv ? ` <span class="pill">NV ${h(x.nv)}</span>` : ''}${x.anticipo ? ' <span class="pill amb">probable anticipo</span>' : ''}`;
     const cab = x => `<div class="dos"><b>${h(x.pagador || x.descripcion)}</b><span class="num">${plata(x.monto)}</span></div>
       <div class="desc">${fecha(x.fecha)} · ${h(x.banco || '')}${x.nv ? ' · NV ' + h(x.nv) : ''}${x.pagador ? ' · ' + h(x.descripcion) : ''}</div>`;
     v.innerHTML = `${aviso ? `<div class="msg ok">${h(aviso)}</div>` : ''}
       <div class="card"><h2>Por identificar <span class="pill amb">${pend.length}</span> <span class="muted">${suma(pend)}</span></h2>
         <div class="muted">Plata que llegó al banco y aún no se sabe qué factura paga. Elegir las facturas deja el pago en el log; no toca Laudus.</div>
-        ${pend.map(x => `<div class="item" style="cursor:default" data-a="${h(x.id)}">${cab(x)}
+        <div class="dos" style="margin-top:6px"><span>Con pista (NV, trato en Zoho o correo)</span><b class="num">${pend.filter(x => (x.pistas || []).length).length} · ${suma(pend.filter(x => (x.pistas || []).length))}</b></div>
+        <div class="dos"><span>Sin pista</span><b class="num">${pend.filter(x => !(x.pistas || []).length).length} · ${suma(pend.filter(x => !(x.pistas || []).length))}</b></div>
+        ${pend.slice().sort((p, q) => ((q.pistas || []).length > 0) - ((p.pistas || []).length > 0) || q.monto - p.monto).map(x => `<div class="item" style="cursor:default" data-a="${h(x.id)}">${cab(x)}
+          <div>${etiquetas(x)}${(x.pistas || []).length ? '' : ' <span class="pill mal">sin pista</span>'}</div>${pistas(x)}
           ${x.es_cliente ? '' : '<div class="muted">' + (x.rut ? 'El pagador no figura como cliente.' : 'El banco no informó el RUT del pagador.') + '</div>'}
           ${esAdmin() ? `${x.candidatas.length ? `<div style="margin-top:6px">${x.candidatas.map(c => `<label style="display:flex; gap:8px; align-items:center; margin:4px 0; font-size:14px; color:inherit"><input type="checkbox" data-f="${c.folio}" style="width:20px; height:20px; flex:none"${Math.abs(c.saldo - x.monto) <= 100 ? ' checked' : ''}> FV ${c.folio} · saldo ${plata(c.saldo)} · vence ${fecha(c.vcto)}</label>`).join('')}</div>` : ''}
             <div class="fila" style="margin-top:6px"><input data-otras placeholder="Otras FV (ej. 11890, 11894)" inputmode="numeric" autocomplete="off">
@@ -377,6 +382,7 @@ async function vAbonos(v, aviso) {
         <div class="muted">Listos para revisar antes de ingresar el cobro en Laudus.</div>
         ${conf.map(x => `<div class="item" style="cursor:default" data-a="${h(x.id)}">${cab(x)}
           <div class="desc">${x.facturas.map(f => `<a href="#" data-ir="factura/${f.folio}">FV ${f.folio}</a> (${plata(f.total)})`).join(' · ')}${x.facturas.length ? ` · suma ${plata(x.facturas.reduce((s, f) => s + f.total, 0))}` : ''}</div>
+          ${pistas(x)}
           ${esAdmin() ? '<button class="s" data-acc="reabrir" style="margin-top:6px">Reabrir</button>' : ''}</div>`).join('') || '<div class="muted">Ninguno.</div>'}</div>
       ${env.length ? `<div class="card"><h2>Con cobro en Laudus <span class="pill ok">${env.length}</span></h2>${env.map(x => `<div class="item" style="cursor:default">${cab(x)}<div class="muted">Cobro ${h(x.laudus_cobro || '')}</div></div>`).join('')}</div>` : ''}
       <div class="card"><details><summary>No son cobranza (${exc.length} · ${suma(exc)})</summary>
