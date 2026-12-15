@@ -460,7 +460,9 @@ async function vBloqueos(v, aviso) {
       <div class="desc">Para <b>${h(p.para)}</b> · ${h(p.documento)}${p.ficha ? ' · ficha ' + p.ficha : ''}${p.nota ? ' · ' + h(p.nota) : ''}</div>
       <div class="muted">Pidió ${h(p.pedido_por)} ${hora(p.pedido_en)}${p.desbloqueado_por ? ` · desbloqueó ${h(p.desbloqueado_por)} ${hora(p.desbloqueado_en)}` : ''}${p.rechazado_por ? ` · rechazó ${h(p.rechazado_por)}: ${h(p.motivo_rechazo || '')}` : ''}${p.terminado_por ? ` · terminó ${h(p.terminado_por)} ${hora(p.terminado_en)}` : ''}${p.rebloqueado_por ? ` · re-bloqueó ${h(p.rebloqueado_por)} ${hora(p.rebloqueado_en)}` : ''}</div>
       ${p.aviso ? `<div class="msg amb" style="margin:6px 0 0">${h(p.aviso)}</div>` : ''}${botones(p)}</div>`;
-    const laudus = b => b.aplicado_laudus === true ? `<span class="pill ok">En Laudus${b.aplicado_en ? ' ' + hora(b.aplicado_en) : ''}</span>`
+    const laudus = b => (b.laudus_detalle && b.laudus_detalle.estado === 'parcial')
+        ? `<span class="pill amb">Parcial en Laudus: fichas ${(b.laudus_detalle.bloqueadas || []).join(', ')} sí, ${(b.laudus_detalle.libres || []).join(', ')} no</span>`
+      : b.aplicado_laudus === true ? `<span class="pill ok">En Laudus${b.aplicado_en ? ' ' + hora(b.aplicado_en) : ''}</span>`
       : b.aplicado_laudus === false ? '<span class="pill mal">No está en Laudus</span>' : '<span class="pill">Laudus sin verificar</span>';
     const fila = b => `<div class="item" style="cursor:default" data-rut="${h(b.rut)}" data-sede="${h(b.sede)}">
       <div class="dos"><a href="#" data-ir="cliente/${h(b.rut)}"><b>${h(b.cliente || b.rut)}</b></a><span>${pSeg(b.segmento, b.score)}</span></div>
@@ -487,6 +489,9 @@ async function vBloqueos(v, aviso) {
       <div class="card"><h2>Bloqueados <span class="pill" id="bl-n">${d.vigentes.length}</span></h2>
         <div class="fila" style="margin:6px 0">${chips('fo', ORI, 'Origen')}${chips('fc', CAT, 'Motivo')}</div>
         <div id="bl-lista"></div></div>
+      ${(d.sin_dueno || []).length ? `<div class="card"><h2>Bloqueados en Laudus sin bloqueo aquí <span class="pill amb">${d.sin_dueno.length}</span></h2>
+        <div class="muted">Fichas que la última foto de Laudus muestra bloqueadas y que no tienen bloqueo en esta tabla. El comité decide: darles dueño aquí o pedir que se desbloqueen.</div>
+        ${d.sin_dueno.map(x => `<div class="item" ${x.rut ? `data-ir="cliente/${h(x.rut)}"` : 'style="cursor:default"'}><b>${h(x.cliente || x.nombre || '')}</b><div class="muted">Ficha ${x.ficha}${x.rut ? ' · RUT ' + h(x.rut) : ''}</div></div>`).join('')}</div>` : ''}
       <div class="card"><details><summary><b>Propuestas de cobranza</b> <span class="pill">${d.propuestas.length}</span></summary>
         <div class="muted">El sistema propone por comportamiento de pago; bloquea una persona.</div>
         ${d.propuestas.map(p => `<div class="item" style="cursor:default" data-p="${p.id}"><div class="dos"><a href="#" data-ir="cliente/${h(p.rut)}"><b>${h(p.cliente)}</b></a><span>${pSeg(p.segmento, p.score)}</span></div>
