@@ -49,7 +49,7 @@ Hoy trabajo en sombra: llevo la cuenta en paralelo a las personas, sin reemplaza
 | Qué | Dónde |
 |---|---|
 | Carpeta del agente | carpeta COBROS en el Drive de Jose (fuera del repo) |
-| Base de datos | Supabase, proyecto `cromtek-cobros` (ref `thedsxgoensjweeyhmlt`, sa-east-1) |
+| Base de datos | Supabase `cromtek-operaciones` (ref `neeugizzxvxriewwrzqy`), esquema `cobros`. La base vieja `cromtek-cobros` quedó congelada el 15-dic |
 | App | https://josemosquera-star.github.io/cromtek-cobros/ |
 | Código de la app | GitHub `josemosquera-star/cromtek-cobros` (un solo `index.html`) |
 | SQL aplicado | `COBROS\sql\` (001 a 014b, en orden) |
