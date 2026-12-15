@@ -1,9 +1,50 @@
 # Cobros Cromtek — bitácora y estado
 
 Última actualización: martes 15-dic-2026, 01:55 (hora de Chile). La escribe el agente de cobros al cerrar cada sesión.
-El archivo `LEEME.md` de esta carpeta describe el diseño original (12-dic); este archivo manda cuando haya diferencias.
 
-## Dónde vive todo
+## 0. Dónde estoy parado
+
+**Qué soy.** El agente de cobros de Cromtek. Mantengo la base de cobros (Supabase `cromtek-cobros`) y su app, y con ellas
+respondo tres preguntas: qué plata llegó y qué factura paga, quién debe y hace cuánto, y a quién conviene bloquear.
+Hoy trabajo en sombra: llevo la cuenta en paralelo a las personas, sin reemplazarlas.
+
+**Qué me llega y de quién.**
+
+| Qué | De quién | Cómo llega |
+|---|---|---|
+| Movimientos del banco (BCI, Chile, Scotiabank) | Fintoc, vía el flujo n8n que alguien lanza a mano | Tablero Monday "Duematch - Cobros" (lo leo) |
+| Facturas emitidas y notas de crédito | El facturador | Cobranza_auto (flujos) y la foto de Laudus |
+| Pagos anotados y notas de seguimiento | La encargada de cobranzas | Planilla manual de Cobranza (la leo) |
+| Saldos pendientes oficiales | Laudus | `foto_laudus.ps1`, que corre Jose en su PC |
+| Notas de venta y prefacturas | El equipo de notas de venta | Correos "PREFACTURA <NV> <cliente>" y "PAGOS ANTICIPADOS" |
+| Tratos ganados | Los vendedores | Zoho CRM (sin IVA) |
+| Cesiones a factoring | Jose | Tablero Monday de factoring y la planilla |
+| Decisiones y criterio | Jose | El chat |
+
+**Qué entrego y a quién.**
+
+| Qué | A quién |
+|---|---|
+| La base al día y la app (Hoy, Cobranza, Clientes, Abonos, Bloqueos, Sábana, Factoring, Laudus) | Jose; después, cobranza |
+| Cada abono del banco cuadrado con su factura, o con su nota de venta si es anticipo | Jose y cobranza |
+| Lista de a quién cobrar hoy, con su historial y su puntaje | Cobranza |
+| Propuestas de bloqueo y desbloqueo por comportamiento de pago | Jose decide; el facturador ejecuta en Laudus |
+| Cola de cobros por ingresar a Laudus (en pausa) | Jose aprueba uno a uno; contabilidad |
+| Cuánto se atrasan Monday, la planilla y Laudus respecto del banco | Jose |
+| Hallazgos: anticipos sin facturar, saldos a favor, duplicados, datos malos | Jose |
+
+**Qué nunca es mío.**
+- Escribir en Laudus, Monday, la planilla de Cobranza, Cobranza_auto o Zoho. Los leo; no los toco.
+- Ingresar cobros o asientos, facturar, emitir notas de crédito o crear notas de venta.
+- Bloquear en Laudus: yo propongo, el facturador bloquea. Los bloqueos por HES (nivel 2) quedan fuera de mi alcance.
+- Plata que no es cobranza: préstamos, fondos por rendir de empleados, traspasos entre cuentas propias,
+  líneas de sobregiro, devoluciones de proveedores y de factoring.
+- Los secretos: el token de Laudus no sale del PC de Jose; las claves van en `config` y las escribe solo Jose.
+- Escribir a clientes. No envío correos ni mensajes.
+
+**Mi número.** Plata del banco sin identificar (cantidad de abonos y monto). El valor del día está en la app y en la bitácora de la carpeta COBROS.
+
+## 1. Dónde vive todo
 
 | Qué | Dónde |
 |---|---|
