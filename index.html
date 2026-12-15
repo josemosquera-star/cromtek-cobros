@@ -28,7 +28,7 @@
   .fila > * { flex:1 1 140px; min-width:0; }
   button.p { background:var(--azul2); color:#fff; border:0; border-radius:8px; padding:12px 16px; font-size:16px; font-weight:600; width:100%; margin-top:12px; }
   button.s { background:#fff; color:var(--azul2); border:1px solid var(--azul2); border-radius:8px; padding:9px 12px; font-size:14px; }
-  button.s.mal { color:var(--mal); border-color:var(--mal); }
+  button.s.mal { color:var(--mal); border-color:var(--mal); } button.s.ok { color:var(--ok); border-color:var(--ok); }
   button:disabled { opacity:.5; }
   .item { padding:10px 2px; border-bottom:1px solid var(--borde); cursor:pointer; }
   .item:last-child { border-bottom:0; }
@@ -434,34 +434,116 @@ async function vLaudus(v) {
   } catch (e) { falla(v, e); }
 }
 
-/* ---- Bloqueos ---- */
+/* ---- Bloqueos (comité de crédito) ---- */
 async function vBloqueos(v, aviso) {
   cargando(v); clicks(v);
   try {
-    const d = await rpc('cob_bloqueos');
+    const d = await rpc('cob_bloqueos'), yo = d.yo;
     const REG = { deuda_viva: 'Deuda viva', cuesta_cobrar: 'Cuesta cobrar', anulada_no_pago: 'Anulada por no pago' };
+    const ORI = { facturador: 'Facturador', cobranza: 'Cobranza', comite: 'Comité' };
+    const CAT = { documentos: 'Documentos', impago: 'Impago', facturacion: 'Facturación', otro: 'Otro' };
+    const hora = t => t ? new Date(t).toLocaleString('es-CL', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) : '';
     const det = p => p.regla === 'deuda_viva' ? `${plata(p.detalle.saldo_vencido)} vencido, lo más antiguo hace ${p.detalle.peor_dias} días (FV ${(p.detalle.folios || []).join(', ')})`
       : `Hubo que cobrar ${p.detalle.hubo_que_cobrar} de ${p.detalle.facturas} facturas; hasta ${p.detalle.max_cobros_una_factura} cobros en una; ${p.detalle.dias_cobro_a_pago ?? '?'} días del primer cobro al pago`;
+    const ESTADO = { pedido: ['Pedido', 'amb'], desbloqueado: ['Desbloqueado', 'mal'], terminado: ['Terminado, falta re-bloquear', 'amb'], cerrado: ['Re-bloqueado', 'ok'], rechazado: ['Rechazado', ''], cancelado: ['Cancelado', ''] };
+    const abiertos = d.pedidos.filter(p => ['pedido', 'desbloqueado', 'terminado'].includes(p.estado)), cerrados = d.pedidos.filter(p => !abiertos.includes(p));
+    const botones = p => {
+      const b = [];
+      if (p.estado === 'pedido' && yo.desbloquea) b.push('<button class="s mal" data-pd="desbloqueado">Desbloqueé en Laudus</button>', '<button class="s" data-pd="rechazado">Rechazar</button>');
+      if (p.estado === 'pedido' && (p.mio || yo.admin)) b.push('<button class="s" data-pd="cancelado">Cancelar</button>');
+      if (p.estado === 'desbloqueado' && (p.mio || yo.admin)) b.push('<button class="s ok" data-pd="terminado">Terminé</button>');
+      if (['desbloqueado', 'terminado'].includes(p.estado) && yo.desbloquea) b.push('<button class="s" data-pd="rebloqueado">Volví a bloquear</button>');
+      return b.length ? `<div class="fila" style="margin-top:6px">${b.join('')}</div>` : '';
+    };
+    const pedido = p => `<div class="item" style="cursor:default" data-pid="${p.id}">
+      <div class="dos"><b>${h(p.cliente || p.rut)}</b><span class="pill ${ESTADO[p.estado][1]}">${ESTADO[p.estado][0]}</span></div>
+      <div class="desc">Para <b>${h(p.para)}</b> · ${h(p.documento)}${p.ficha ? ' · ficha ' + p.ficha : ''}${p.nota ? ' · ' + h(p.nota) : ''}</div>
+      <div class="muted">Pidió ${h(p.pedido_por)} ${hora(p.pedido_en)}${p.desbloqueado_por ? ` · desbloqueó ${h(p.desbloqueado_por)} ${hora(p.desbloqueado_en)}` : ''}${p.rechazado_por ? ` · rechazó ${h(p.rechazado_por)}: ${h(p.motivo_rechazo || '')}` : ''}${p.terminado_por ? ` · terminó ${h(p.terminado_por)} ${hora(p.terminado_en)}` : ''}${p.rebloqueado_por ? ` · re-bloqueó ${h(p.rebloqueado_por)} ${hora(p.rebloqueado_en)}` : ''}</div>
+      ${p.aviso ? `<div class="msg amb" style="margin:6px 0 0">${h(p.aviso)}</div>` : ''}${botones(p)}</div>`;
+    const laudus = b => b.aplicado_laudus === true ? `<span class="pill ok">En Laudus${b.aplicado_en ? ' ' + hora(b.aplicado_en) : ''}</span>`
+      : b.aplicado_laudus === false ? '<span class="pill mal">No está en Laudus</span>' : '<span class="pill">Laudus sin verificar</span>';
+    const fila = b => `<div class="item" style="cursor:default" data-rut="${h(b.rut)}" data-sede="${h(b.sede)}">
+      <div class="dos"><a href="#" data-ir="cliente/${h(b.rut)}"><b>${h(b.cliente || b.rut)}</b></a><span>${pSeg(b.segmento, b.score)}</span></div>
+      <div><span class="pill" style="margin-left:0">${ORI[b.origen] || h(b.origen || '')}</span><span class="pill amb">${CAT[b.categoria] || h(b.categoria || '')}</span>${laudus(b)}${b.pedido_abierto ? '<span class="pill mal">Pedido abierto</span>' : ''}</div>
+      <div class="desc">${h(b.motivo || '')}</div>
+      ${b.documentos ? `<div class="muted">${h(b.documentos)}</div>` : ''}
+      ${b.para_desbloquear ? `<div class="muted">Para desbloquear: ${h(b.para_desbloquear)}</div>` : ''}
+      <div class="muted">Bloqueó ${h(b.bloqueado_por || '¿?')} ${b.bloqueado_en ? hora(b.bloqueado_en) : h(b.desde || '')}${b.fichas && b.fichas.length ? ' · fichas Laudus ' + b.fichas.join(', ') : ''}${b.sede ? ' · solo sede ' + h(b.sede_nombre || b.sede) : ''}${b.saldo_vencido ? ` · <span style="color:var(--mal)">vencido ${plata(b.saldo_vencido)}</span>` : ''}</div>
+      ${b.pedido_abierto ? '' : `<div class="fila" style="margin-top:6px"><button class="s" data-pedir>Pedir desbloqueo temporal</button>${yo.admin && b.aplicado_laudus !== true ? '<button class="s" data-apl>Marcar en Laudus</button>' : ''}</div>`}
+      <div data-form></div></div>`;
+    let filtroO = '', filtroC = '';
+    const pintarLista = () => {
+      const xs = d.vigentes.filter(b => (!filtroO || b.origen === filtroO) && (!filtroC || b.categoria === filtroC));
+      v.querySelector('#bl-lista').innerHTML = xs.map(fila).join('') || '<div class="muted">Ninguno con ese filtro.</div>';
+      v.querySelector('#bl-n').textContent = xs.length;
+    };
+    const chips = (dim, opciones, titulo) => `<select data-${dim}><option value="">${titulo}: todos</option>${Object.entries(opciones).map(([k, t]) =>
+      `<option value="${k}">${t} (${d.vigentes.filter(b => b[dim === 'fo' ? 'origen' : 'categoria'] === k).length})</option>`).join('')}</select>`;
     v.innerHTML = `${aviso ? `<div class="msg ok">${h(aviso)}</div>` : ''}
-      <div class="card"><h2>Propuestas del sistema <span class="pill">${d.propuestas.length}</span></h2>
-        <div class="muted">El sistema propone; bloquea una persona. Reglas: factura vencida más de 45 días, o cliente al que cuesta cobrarle.</div>
+      <div class="card"><h2>Pedidos de desbloqueo <span class="pill${abiertos.length ? ' amb' : ''}">${abiertos.length}</span></h2>
+        <div class="muted">Pide cualquiera del comité. ${yo.desbloquea ? 'Tú desbloqueas y vuelves a bloquear en Laudus.' : 'Desbloquea y vuelve a bloquear en Laudus quien tiene ese permiso.'} Quien pidió marca «terminé» cuando emitió su documento.</div>
+        ${abiertos.map(pedido).join('') || '<div class="muted" style="margin-top:6px">No hay pedidos abiertos.</div>'}
+        ${cerrados.length ? `<details style="margin-top:8px"><summary>Últimos 30 días (${cerrados.length})</summary>${cerrados.map(pedido).join('')}</details>` : ''}</div>
+      <div class="card"><h2>Bloqueados <span class="pill" id="bl-n">${d.vigentes.length}</span></h2>
+        <div class="fila" style="margin:6px 0">${chips('fo', ORI, 'Origen')}${chips('fc', CAT, 'Motivo')}</div>
+        <div id="bl-lista"></div></div>
+      <div class="card"><details><summary><b>Propuestas de cobranza</b> <span class="pill">${d.propuestas.length}</span></summary>
+        <div class="muted">El sistema propone por comportamiento de pago; bloquea una persona.</div>
         ${d.propuestas.map(p => `<div class="item" style="cursor:default" data-p="${p.id}"><div class="dos"><a href="#" data-ir="cliente/${h(p.rut)}"><b>${h(p.cliente)}</b></a><span>${pSeg(p.segmento, p.score)}</span></div>
           <div class="desc"><span class="pill amb" style="margin-left:0">${REG[p.regla] || h(p.regla)}</span> ${h(det(p))}</div>
-          ${esAdmin() ? `<div class="fila" style="margin-top:6px"><select data-n><option value="1">Nivel 1 · caso a caso</option><option value="3">Nivel 3 · solo contado</option><option value="4">Nivel 4 · deuda vigente</option></select>
+          ${yo.admin ? `<div class="fila" style="margin-top:6px"><select data-n><option value="1">Nivel 1 · caso a caso</option><option value="3">Nivel 3 · solo contado</option><option value="4">Nivel 4 · deuda vigente</option></select>
             <button class="s mal" data-acc="si">Bloquear</button><button class="s" data-acc="no">Descartar</button></div>` : ''}</div>`).join('') || '<div class="muted">Nada pendiente.</div>'}
-        ${esAdmin() ? '<button class="s" id="bl-rec" style="margin-top:10px">Recalcular puntajes y propuestas</button><div id="bl-msg"></div>' : ''}</div>
-      ${[4, 3, 1, 2].map(n => { const xs = d.vigentes.filter(b => b.nivel === n); return xs.length ? `<div class="card"><h2>${h(xs[0].condicion)} <span class="pill">${xs.length}</span></h2>
-        ${n === 2 ? '<div class="muted">Bloqueos por HES: los maneja facturación, aquí solo se muestran.</div>' : ''}
-        ${xs.map(b => `<div class="item" data-ir="cliente/${h(b.rut)}"><div class="dos"><b>${h(b.cliente)}</b><span>${pSeg(b.segmento, b.score)}</span></div>
-          <div class="muted">Desde ${h(b.desde || '')}${b.sede ? ' · solo sede ' + h(b.sede_nombre || b.sede) : ''}${b.motivo ? ' · ' + h(b.motivo) : ''}${b.saldo_vencido ? ` · <span style="color:var(--mal)">vencido ${plata(b.saldo_vencido)}</span>` : ''}</div></div>`).join('')}</div>` : ''; }).join('')}`;
+        ${yo.admin ? '<button class="s" id="bl-rec" style="margin-top:10px">Recalcular puntajes y propuestas</button><div id="bl-msg"></div>' : ''}</details></div>`;
+    pintarLista();
+    v.querySelector('[data-fo]').onchange = e => { filtroO = e.target.value; pintarLista(); };
+    v.querySelector('[data-fc]').onchange = e => { filtroC = e.target.value; pintarLista(); };
     v.addEventListener('click', async e => {
-      const b = e.target.closest('[data-acc]'); if (!b) return;
-      const fila = b.closest('[data-p]'), p = d.propuestas.find(x => x.id === Number(fila.dataset.p));
-      b.disabled = true;
+      const t = e.target;
+      const fb = t.closest('[data-rut]'), b = fb && d.vigentes.find(x => x.rut === fb.dataset.rut && x.sede === fb.dataset.sede);
+      if (t.closest('[data-pedir]')) {
+        fb.querySelector('[data-form]').innerHTML = `<div class="card" style="margin:8px 0 0; padding:10px">
+          <label>Para</label><select data-para><option value="facturar">Facturar</option><option value="despachar">Despachar</option></select>
+          <label>Documento (FV, NV o guía)</label><input data-doc placeholder="Ej. FV 12190 / NV 13540 / GD 9210" autocomplete="off">
+          ${b.fichas && b.fichas.length > 1 ? `<label>Ficha de Laudus</label><select data-ficha>${b.fichas.map(f => `<option>${f}</option>`).join('')}</select>` : ''}
+          <label>Nota (opcional)</label><input data-nota autocomplete="off">
+          <div class="fila" style="margin-top:8px"><button class="s mal" data-enviar>Pedir</button><button class="s" data-cerrar>Cerrar</button></div></div>`;
+        return;
+      }
+      if (t.closest('[data-cerrar]')) { fb.querySelector('[data-form]').innerHTML = ''; return; }
+      if (t.closest('[data-enviar]')) {
+        const f = fb.querySelector('[data-form]'), btn = t.closest('[data-enviar]'); btn.disabled = true;
+        try {
+          await rpc('cob_desbloqueo_pedir', { p_rut: b.rut, p_sede: b.sede, p_para: f.querySelector('[data-para]').value, p_documento: f.querySelector('[data-doc]').value,
+            p_ficha: f.querySelector('[data-ficha]') ? Number(f.querySelector('[data-ficha]').value) : (b.fichas && b.fichas.length === 1 ? b.fichas[0] : null), p_nota: f.querySelector('[data-nota]').value || null });
+          vBloqueos(v, `Pedido enviado: ${b.cliente}.`);
+        } catch (err) { alert(err.message); btn.disabled = false; }
+        return;
+      }
+      if (t.closest('[data-apl]')) {
+        if (!confirm(`¿${b.cliente} ya está bloqueado en Laudus?`)) return;
+        try { await rpc('cob_bloqueo_aplicado', { p_rut: b.rut, p_aplicado: true, p_sede: b.sede, p_nota: null }); vBloqueos(v, `${b.cliente}: marcado en Laudus.`); } catch (err) { alert(err.message); }
+        return;
+      }
+      const pd = t.closest('[data-pd]');
+      if (pd) {
+        const p = d.pedidos.find(x => x.id === Number(pd.closest('[data-pid]').dataset.pid)), acc = pd.dataset.pd;
+        let nota = null;
+        if (acc === 'rechazado') { nota = prompt('¿Por qué se rechaza?'); if (!nota) return; }
+        const textos = { desbloqueado: `¿Ya desbloqueaste a ${p.cliente} en Laudus?`, rebloqueado: `¿Ya volviste a bloquear a ${p.cliente} en Laudus?`, terminado: `¿Ya emitiste ${p.documento}?`, cancelado: '¿Cancelar este pedido?' };
+        if (textos[acc] && !confirm(textos[acc])) return;
+        pd.disabled = true;
+        try { await rpc('cob_desbloqueo_marcar', { p_id: p.id, p_accion: acc, p_nota: nota });
+          vBloqueos(v, { desbloqueado: 'Marcado como desbloqueado. Quien pidió ya lo ve.', rechazado: 'Pedido rechazado.', terminado: 'Marcado «terminé». Falta volver a bloquear.', rebloqueado: 'Re-bloqueado. Pedido cerrado.', cancelado: 'Pedido cancelado.' }[acc]);
+        } catch (err) { alert(err.message); pd.disabled = false; }
+        return;
+      }
+      const bp = t.closest('[data-acc]'); if (!bp) return;
+      const filaP = bp.closest('[data-p]'), p = d.propuestas.find(x => x.id === Number(filaP.dataset.p));
+      bp.disabled = true;
       try {
-        if (b.dataset.acc === 'si') { const r = await rpc('cob_bloquear', { p_rut: p.rut, p_nivel: Number(fila.querySelector('[data-n]').value), p_motivo: (REG[p.regla] || p.regla) + ': ' + det(p), p_sede: '', p_propuesta_id: p.id }); vBloqueos(v, `${p.cliente} quedó bloqueado. ${r.laudus || ''}`); }
+        if (bp.dataset.acc === 'si') { const r = await rpc('cob_bloquear', { p_rut: p.rut, p_nivel: Number(filaP.querySelector('[data-n]').value), p_motivo: (REG[p.regla] || p.regla) + ': ' + det(p), p_sede: '', p_propuesta_id: p.id }); vBloqueos(v, `${p.cliente} quedó bloqueado. ${r.laudus || ''}`); }
         else { await rpc('cob_descartar_propuesta', { p_id: p.id, p_nota: null }); vBloqueos(v, `Propuesta de ${p.cliente} descartada.`); }
-      } catch (err) { alert(err.message); b.disabled = false; }
+      } catch (err) { alert(err.message); bp.disabled = false; }
     });
     const rec = v.querySelector('#bl-rec');
     if (rec) rec.onclick = async () => { rec.disabled = true; try { const r = await rpc('cob_recalcular'); vBloqueos(v, `Recalculado: ${r.scores.clientes} clientes con puntaje, ${r.bloqueos.pendientes} propuestas pendientes.`); } catch (e) { msg($('#bl-msg'), 'err', e.message); rec.disabled = false; } };
