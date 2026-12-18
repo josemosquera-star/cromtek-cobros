@@ -405,10 +405,10 @@ async function vAbonos(v, aviso) {
 }
 
 /* ---- Laudus: comparar la foto de Laudus con el log (solo lectura) ---- */
-async function vLaudus(v) {
+async function vLaudus(v, aviso) {
   cargando(v); clicks(v);
   try {
-    const d = await rpc('cob_laudus');
+    const [d, q] = await Promise.all([rpc('cob_laudus'), rpc('cob_laudus_cola')]);
     if (!d.foto) { v.innerHTML = '<div class="card"><h2>Laudus</h2><div class="muted">Aún no hay foto de Laudus. Se toma en el PC de Jose con <b>foto_laudus.ps1</b> (carpeta COBROS). Solo lee: no cambia nada en Laudus.</div></div>'; return; }
     const G = [
       ['falta_cobro', 'Pagada en el log, abierta en Laudus', 'Falta ingresar el cobro en Laudus. Es la cola a revisar.'],
@@ -419,7 +419,7 @@ async function vLaudus(v) {
       ['arrastre', 'Arrastre histórico (2019 y antes)', 'Laudus las muestra abiertas y el log las da por pagadas. No van a la cola de cobros.'],
     ];
     const r = d.resumen, ok = r.ok || { n: 0 };
-    v.innerHTML = `<div class="card"><h2>Laudus contra el log</h2>
+    v.innerHTML = cobrosLaudus(q, aviso) + `<div class="card"><h2>Laudus contra el log</h2>
         <div class="muted">Foto de Laudus del ${fecha(d.foto.tomada.slice(0, 10))} a las ${new Date(d.foto.tomada).toLocaleTimeString('es-CL', { hour: '2-digit', minute: '2-digit' })}. Solo lectura: aquí no se ingresa nada en Laudus.</div>
         <div class="dos" style="margin-top:8px"><span>Pendiente en Laudus</span><b class="num">${d.foto.n} · ${mm(d.foto.monto)}</b></div>
         <div class="dos"><span>Abierto en el log</span><b class="num">${d.log.n} · ${mm(d.log.monto)}</b></div>
@@ -431,7 +431,44 @@ async function vLaudus(v) {
           <div class="desc">Laudus ${plata(x.saldo_laudus)} · log ${plata(x.saldo_log)}${x.total != null ? ' · total ' + plata(x.total) : ''}${x.total_distinto ? ' · total en Laudus ' + plata(x.total_laudus) : ''}</div>
           ${x.hitos.length ? `<div class="desc">${x.hitos.map(e => `${e.tipo === 'pago_factoring' ? 'Cesión' : 'Pago'} ${e.fecha ? fecha(e.fecha) : 'sin fecha'} ${plata(e.monto)}`).join(' · ')}</div>` : ''}</div>`).join('')}</details></div>`; }).join('')}
       ${d.filas.length ? '' : '<div class="card"><div class="msg ok">Laudus y el log coinciden.</div></div>'}`;
+    const sig = v.querySelector('#cl-sig');
+    if (sig) sig.onclick = async e => {
+      const b = e.target.closest('button'); if (!b) return;
+      const id = sig.dataset.abono, m = sig.querySelector('#cl-msg');
+      try {
+        if (b.dataset.a === 'pasa') { b.disabled = true; await rpc('cob_laudus_pasa', { p_abono: id }); vLaudus(v, 'Aprobado. Queda esperando que corras enviar_laudus.ps1.'); }
+        if (b.dataset.a === 'nopasa') { sig.querySelector('#cl-np').style.display = ''; }
+        if (b.dataset.a === 'nopasa-ok') { const mot = sig.querySelector('#cl-mot').value.trim(); if (!mot) { msg(m, 'err', 'Escribe por qué no pasa.'); return; } b.disabled = true; await rpc('cob_laudus_no_pasa', { p_abono: id, p_motivo: mot }); vLaudus(v, 'Anotado: no pasa.'); }
+      } catch (er) { msg(m, 'err', er.message); b.disabled = false; }
+    };
   } catch (e) { falla(v, e); }
+}
+function cobrosLaudus(q, aviso) {
+  if (!q || !q.foto) return '';
+  const cola = q.cola || [], hechos = q.aprobados || [];
+  const por = cola.filter(x => x.cuerpo && ['propuesto', 'fallido'].includes(x.estado));
+  const esperan = hechos.filter(x => x.estado === 'aprobado'), colgados = hechos.filter(x => x.estado === 'enviando');
+  const enviados = hechos.filter(x => x.estado === 'enviado'), raros = hechos.filter(x => ['negado', 'fallido'].includes(x.estado));
+  const s = por[0], suma = xs => xs.reduce((a, x) => a + Number(x.monto || 0), 0);
+  const lin = f => `<div class="desc">FV ${f.folio} · ${h(f.cliente || '')} · aplica <b>${plata(f.monto)}</b> · saldo en Laudus ${plata(f.saldo_laudus)}</div>`;
+  return `<div class="card"><h2>Cobros para Laudus</h2>
+    <div class="muted">Propuestas sobre la foto del ${fecha(q.foto.tomada.slice(0, 10))}. Jose aprueba de a uno con «Pasa»; se escriben en Laudus solo al correr <b>enviar_laudus.ps1</b> en su PC, que antes revisa el saldo y que el cobro no exista.</div>
+    ${aviso ? `<div class="msg ok">${h(aviso)}</div>` : ''}
+    <div class="dos" style="margin-top:8px"><span>Por aprobar</span><b class="num">${por.length} · ${mm(suma(por))}</b></div>
+    <div class="dos"><span>Aprobados, esperando envío</span><b class="num">${esperan.length}</b></div>
+    <div class="dos"><span>Enviados a Laudus</span><b class="num">${enviados.length}</b></div>
+    ${colgados.length ? `<div class="msg err">${colgados.length} cobro(s) quedaron «enviando»: revisar en Laudus por la nota (${colgados.map(x => h(x.abono_id)).join(', ')}).</div>` : ''}
+    ${s ? `<div class="item" style="cursor:default;margin-top:10px" id="cl-sig" data-abono="${h(s.abono_id)}">
+      <div class="dos"><b>${h(s.pagador || s.abono_id)}</b><span class="num">${plata(s.monto)}</span></div>
+      <div class="desc">${fecha(s.fecha)} · ${h(s.banco || '')} · <span class="pill">${h(s.clase)}</span>${s.estado === 'fallido' ? ' <span class="pill mal">falló antes</span>' : ''}</div>
+      <div class="desc">${h(s.motivo || '')}${Number(s.ajuste) ? ' · ajuste ' + plata(s.ajuste) : ''}</div>
+      ${(s.facturas || []).map(lin).join('')}
+      <div class="fila" style="margin-top:8px"><button class="s ok" data-a="pasa">Pasa</button><button class="s" data-a="nopasa">No pasa</button></div>
+      <div id="cl-np" style="display:none;margin-top:6px"><input id="cl-mot" placeholder="Por qué no pasa"><button class="s" data-a="nopasa-ok" style="margin-top:6px">Anotar</button></div>
+      <div id="cl-msg"></div></div>` : '<div class="msg ok" style="margin-top:8px">No quedan cobros por aprobar.</div>'}
+    ${por.length > 1 ? `<details style="margin-top:8px"><summary>Los que siguen (${por.length - 1})</summary>${por.slice(1).map(x => `<div class="item" style="cursor:default"><div class="dos"><span>${h(x.pagador || x.abono_id)} <span class="pill">${h(x.clase)}</span></span><span class="num">${plata(x.monto)}</span></div>${(x.facturas || []).map(lin).join('')}</div>`).join('')}</details>` : ''}
+    ${enviados.length || raros.length ? `<details style="margin-top:8px"><summary>Enviados y no enviados (${enviados.length + raros.length})</summary>${[...enviados, ...raros].map(x => `<div class="dos"><span>${h(x.abono_id)}</span><span>${x.estado === 'enviado' ? 'cobro Laudus ' + h(x.laudus_cobro) : `<span class="pill mal">${h(x.estado)}</span>`}</span></div>`).join('')}</details>` : ''}
+  </div>`;
 }
 
 /* ---- Bloqueos (comité de crédito) ---- */
