@@ -377,14 +377,16 @@ async function vAbonos(v, aviso) {
           ${x.es_cliente ? '' : '<div class="muted">' + (x.rut ? 'El pagador no figura como cliente.' : 'El banco no informó el RUT del pagador.') + '</div>'}
           ${esAdmin() ? `${x.candidatas.length ? `<div style="margin-top:6px">${x.candidatas.map(c => `<label style="display:flex; gap:8px; align-items:center; margin:4px 0; font-size:14px; color:inherit"><input type="checkbox" data-f="${c.folio}" style="width:20px; height:20px; flex:none"${Math.abs(c.saldo - x.monto) <= 100 ? ' checked' : ''}> FV ${c.folio} · saldo ${plata(c.saldo)} · vence ${fecha(c.vcto)}</label>`).join('')}</div>` : ''}
             <div class="fila" style="margin-top:6px"><input data-otras placeholder="Otras FV (ej. 11890, 11894)" inputmode="numeric" autocomplete="off">
-              <button class="s" data-acc="confirmar">Cuadrar</button><button class="s mal" data-acc="excluir">No es cobranza</button></div>` : ''}</div>`).join('') || '<div class="muted">Nada pendiente.</div>'}</div>
+              <button class="s" data-acc="confirmar">Cuadrar</button><button class="s mal" data-acc="excluir">No es cobranza</button></div>` : ''}
+          <div class="fila" style="margin-top:6px"><input data-nv placeholder="NV (ej. 12901)" inputmode="numeric" autocomplete="off" value="${h(x.nv || '')}">
+            <button class="s" data-acc="nv">${x.nv ? 'Cambiar NV' : 'Asignar NV'}</button></div></div>`).join('') || '<div class="muted">Nada pendiente.</div>'}</div>
       <div class="card"><h2>Cuadrados, sin cobro en Laudus anotado <span class="pill">${conf.length}</span> <span class="muted">${suma(conf)}</span></h2>
-        <div class="muted">Listos para revisar antes de ingresar el cobro en Laudus.</div>
+        <div class="muted">Ya se sabe qué factura pagan. No viajan solos a Laudus: entran cuando Jose corre <b>enviar_laudus.ps1</b> en su PC y escribe <b>pasa</b> (uno solo para todos). Si alguno está mal, «Reabrir» lo saca antes del envío.</div>
         ${conf.map(x => `<div class="item" style="cursor:default" data-a="${h(x.id)}">${cab(x)}
           <div class="desc">${x.facturas.map(f => `<a href="#" data-ir="factura/${f.folio}">FV ${f.folio}</a> (${plata(f.total)})`).join(' · ')}${x.facturas.length ? ` · suma ${plata(x.facturas.reduce((s, f) => s + f.total, 0))}` : ''}</div>
           ${pistas(x)}
           ${esAdmin() ? '<button class="s" data-acc="reabrir" style="margin-top:6px">Reabrir</button>' : ''}</div>`).join('') || '<div class="muted">Ninguno.</div>'}</div>
-      ${env.length ? `<div class="card"><h2>Con cobro en Laudus <span class="pill ok">${env.length}</span></h2>${env.map(x => `<div class="item" style="cursor:default">${cab(x)}<div class="muted">Cobro ${h(x.laudus_cobro || '')}</div></div>`).join('')}</div>` : ''}
+      ${env.length ? `<div class="card"><details><summary>Ya en Laudus (${env.length} · ${suma(env)})</summary><div class="muted">Historial: abonos cuyo cobro ya quedó escrito en Laudus, con su número. Sirven para buscar un pago y comprobar que no se repita.</div>${env.map(x => `<div class="item" style="cursor:default">${cab(x)}<div class="desc">${x.facturas.map(f => 'FV ' + f.folio).join(' · ')} · cobro Laudus <b>${h(x.laudus_cobro || '')}</b></div></div>`).join('')}</details></div>` : ''}
       <div class="card"><details><summary>No son cobranza (${exc.length} · ${suma(exc)})</summary>
         ${exc.map(x => `<div class="item" style="cursor:default" data-a="${h(x.id)}">${cab(x)}<div class="muted">${h(x.motivo || '')}</div>${esAdmin() ? '<button class="s" data-acc="reabrir" style="margin-top:6px">Reabrir</button>' : ''}</div>`).join('')}</details></div>`;
     v.addEventListener('click', async e => {
@@ -396,6 +398,13 @@ async function vAbonos(v, aviso) {
         if (!folios.length) { alert('Marca o escribe al menos una factura.'); return; }
         if (!confirm(`Cuadrar ${plata(x.monto)} con FV ${folios.join(', ')}? Deja el pago en el log y no se puede borrar.`)) return;
       } else if (acc === 'excluir') { motivo = prompt('¿Por qué no es cobranza? (préstamo, traspaso propio, sobregiro…)'); if (!motivo) return; }
+      else if (acc === 'nv') {
+        const nv = fila.querySelector('[data-nv]').value.trim();
+        b.disabled = true;
+        try { await rpc('cob_abono_nv', { p_id: x.id, p_nv: nv, p_nota: null }); vAbonos(v, nv ? `NV ${nv} asignada.` : 'NV quitada.'); }
+        catch (err) { alert(err.message); b.disabled = false; }
+        return;
+      }
       else if (!confirm('¿Reabrir este abono? Los pagos ya anotados en el log no se borran.')) return;
       b.disabled = true;
       try { await rpc('cob_abono_accion', { p_id: x.id, p_accion: acc, p_folios: folios, p_motivo: motivo }); vAbonos(v, acc === 'confirmar' ? 'Abono cuadrado.' : acc === 'excluir' ? 'Abono marcado como no cobranza.' : 'Abono reabierto.'); }
