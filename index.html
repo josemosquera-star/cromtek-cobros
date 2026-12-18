@@ -365,6 +365,9 @@ async function vAbonos(v, aviso) {
     const suma = xs => mm(xs.reduce((s, x) => s + x.monto, 0));
     const pistas = x => (x.pistas || []).map(p => `<div class="desc" style="border-left:3px solid #c9d3df; padding-left:8px; margin-top:4px">${p.dominio ? '<b>@' + h(p.dominio) + '</b> · ' : ''}${h(p.texto)}${p.url ? ` <a href="${h(p.url)}" target="_blank" rel="noopener">${h(p.enlace || 'Abrir')} ↗</a>` : ''}${p.quien ? ` <span class="muted">— ${h(p.quien)}, ${fecha(p.fecha)}</span>` : ''}</div>`).join('');
     const etiquetas = x => `${x.nv ? ` <span class="pill">NV ${h(x.nv)}</span>` : ''}${x.anticipo ? ' <span class="pill amb">anticipo</span>' : ''}`;
+    const nvL = x => !x.nv ? '' : !x.nv_laudus ? '<div class="muted">NV aún no leída en Laudus (se lee en la próxima foto).</div>'
+      : !x.nv_laudus.ok ? `<div class="msg err">La NV ${h(x.nv)} no se encontró en Laudus.</div>`
+      : `<div class="desc">NV ${h(x.nv)} en Laudus: <b>${h(x.nv_laudus.cliente || '?')}</b>${x.nv_laudus.rut ? ' · ' + h(x.nv_laudus.rut) : ''}${x.nv_laudus.total ? ' · total ' + plata(x.nv_laudus.total) : ''}${x.nv_laudus.anulada && x.nv_laudus.anulada !== 'false' ? ' · <span class="pill mal">anulada</span>' : ''}</div>`;
     const cab = x => `<div class="dos"><b>${h(x.pagador || x.descripcion)}</b><span class="num">${plata(x.monto)}</span></div>
       <div class="desc">${fecha(x.fecha)} · ${h(x.banco || '')}${x.pagador ? ' · ' + h(x.descripcion) : ''} · <span class="pill">${x.fuente === 'banco' ? 'Fintoc' : 'Monday'}</span></div>`;
     const pend = l.filter(x => ['pendiente', 'propuesto', 'revision_manual'].includes(x.estado));
@@ -398,7 +401,7 @@ async function vAbonos(v, aviso) {
       <div class="card"><h2>Sin factura <span class="pill amb">${sinFactura.length}</span> <span class="muted">${suma(sinFactura)}</span></h2>
         <div class="muted">Llegó plata y no hay factura pendiente en Laudus que calce. Primero los que tampoco tienen NV; después los anticipos con NV que esperan su factura.</div>
         ${sinFactura.map(x => `<div class="item" style="cursor:default" data-a="${h(x.id)}">${cab(x)}
-          <div>${x.nv ? '' : '<span class="pill mal">sin NV</span>'}${etiquetas(x)}</div>${pistas(x)}
+          <div>${x.nv ? '' : '<span class="pill mal">sin NV</span>'}${etiquetas(x)}</div>${nvL(x)}${pistas(x)}
           ${x.es_cliente ? '' : '<div class="muted">' + (x.rut ? 'El pagador no figura como cliente.' : 'El banco no informó el RUT del pagador.') + '</div>'}
           ${cuadrar(x)}${nvForm(x)}</div>`).join('') || '<div class="muted">Nada.</div>'}</div>`;
     v.addEventListener('click', accionesAbono(v, l, vAbonos));
