@@ -363,7 +363,7 @@ async function vAbonos(v, aviso) {
     const [l, q] = await Promise.all([rpc('cob_abonos'), rpc('cob_laudus_cola').catch(() => null)]);
     const cola = {}; ((q && q.cola) || []).forEach(c => { cola[c.abono_id] = c; });
     const suma = xs => mm(xs.reduce((s, x) => s + x.monto, 0));
-    const pistas = x => (x.pistas || []).map(p => `<div class="desc" style="border-left:3px solid #c9d3df; padding-left:8px; margin-top:4px">${p.dominio ? '<b>@' + h(p.dominio) + '</b> · ' : ''}${h(p.texto)}${p.quien ? ` <span class="muted">— ${h(p.quien)}, ${fecha(p.fecha)}</span>` : ''}</div>`).join('');
+    const pistas = x => (x.pistas || []).map(p => `<div class="desc" style="border-left:3px solid #c9d3df; padding-left:8px; margin-top:4px">${p.dominio ? '<b>@' + h(p.dominio) + '</b> · ' : ''}${h(p.texto)}${p.url ? ` <a href="${h(p.url)}" target="_blank" rel="noopener">${h(p.enlace || 'Abrir')} ↗</a>` : ''}${p.quien ? ` <span class="muted">— ${h(p.quien)}, ${fecha(p.fecha)}</span>` : ''}</div>`).join('');
     const etiquetas = x => `${x.nv ? ` <span class="pill">NV ${h(x.nv)}</span>` : ''}${x.anticipo ? ' <span class="pill amb">anticipo</span>' : ''}`;
     const cab = x => `<div class="dos"><b>${h(x.pagador || x.descripcion)}</b><span class="num">${plata(x.monto)}</span></div>
       <div class="desc">${fecha(x.fecha)} · ${h(x.banco || '')}${x.pagador ? ' · ' + h(x.descripcion) : ''} · <span class="pill">${x.fuente === 'banco' ? 'Fintoc' : 'Monday'}</span></div>`;
