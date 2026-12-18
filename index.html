@@ -363,13 +363,13 @@ async function vAbonos(v, aviso) {
     const l = await rpc('cob_abonos');
     const pend = l.filter(x => ['pendiente', 'propuesto', 'revision_manual'].includes(x.estado)), conf = l.filter(x => x.estado === 'confirmado'), exc = l.filter(x => x.estado === 'excluido'), env = l.filter(x => x.estado === 'enviado_laudus');
     const suma = xs => mm(xs.reduce((s, x) => s + x.monto, 0));
-    const pistas = x => (x.pistas || []).map(p => `<div class="desc" style="border-left:3px solid #c9d3df; padding-left:8px; margin-top:4px">${p.dominio ? '<b>@' + h(p.dominio) + '</b> · ' : ''}${h(p.texto)}</div>`).join('');
+    const pistas = x => (x.pistas || []).map(p => `<div class="desc" style="border-left:3px solid #c9d3df; padding-left:8px; margin-top:4px">${p.dominio ? '<b>@' + h(p.dominio) + '</b> · ' : ''}${h(p.texto)}${p.quien ? ` <span class="muted">— ${h(p.quien)}, ${fecha(p.fecha)}</span>` : ''}</div>`).join('');
     const etiquetas = x => `${x.nv ? ` <span class="pill">NV ${h(x.nv)}</span>` : ''}${x.anticipo ? ' <span class="pill amb">probable anticipo</span>' : ''}`;
     const cab = x => `<div class="dos"><b>${h(x.pagador || x.descripcion)}</b><span class="num">${plata(x.monto)}</span></div>
-      <div class="desc">${fecha(x.fecha)} · ${h(x.banco || '')}${x.nv ? ' · NV ' + h(x.nv) : ''}${x.pagador ? ' · ' + h(x.descripcion) : ''}</div>`;
+      <div class="desc">${fecha(x.fecha)} · ${h(x.banco || '')}${x.nv ? ' · NV ' + h(x.nv) : ''}${x.pagador ? ' · ' + h(x.descripcion) : ''} · <span class="pill">${x.fuente === 'banco' ? 'Fintoc' : 'Monday'}</span></div>`;
     v.innerHTML = `${aviso ? `<div class="msg ok">${h(aviso)}</div>` : ''}
       <div class="card"><h2>Por identificar <span class="pill amb">${pend.length}</span> <span class="muted">${suma(pend)}</span></h2>
-        <div class="muted">Plata que llegó al banco y aún no se sabe qué factura paga. Elegir las facturas deja el pago en el log; no toca Laudus.</div>
+        <div class="muted">Plata que llegó al banco (Fintoc, al día) y aún no se sabe qué factura paga. Las facturas que se ofrecen son las pendientes en la última foto de Laudus. Elegirlas deja el pago en el log; no toca Laudus.</div>
         <div class="dos" style="margin-top:6px"><span>Con pista (NV, trato en Zoho o correo)</span><b class="num">${pend.filter(x => (x.pistas || []).length).length} · ${suma(pend.filter(x => (x.pistas || []).length))}</b></div>
         <div class="dos"><span>Sin pista</span><b class="num">${pend.filter(x => !(x.pistas || []).length).length} · ${suma(pend.filter(x => !(x.pistas || []).length))}</b></div>
         ${pend.slice().sort((p, q) => ((q.pistas || []).length > 0) - ((p.pistas || []).length > 0) || q.monto - p.monto).map(x => `<div class="item" style="cursor:default" data-a="${h(x.id)}">${cab(x)}
