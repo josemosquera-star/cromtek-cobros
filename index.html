@@ -126,7 +126,7 @@ const esAdmin = () => YO && YO.rol === 'admin';
 /* =================== NAVEGACIÓN =================== */
 const VISTAS = {
   hoy: { t: 'Hoy', f: vHoy }, cobranza: { t: 'Cobranza', f: vCobranza }, clientes: { t: 'Clientes', f: vClientes },
-  abonos: { t: 'Abonos', f: vAbonos }, bloqueos: { t: 'Bloqueos', f: vBloqueos }, sabana: { t: 'Sábana', f: vSabana }, factoring: { t: 'Factoring', f: vFactoring }, laudus: { t: 'Laudus', f: vLaudus },
+  abonos: { t: 'Abonos', f: vAbonos }, historial: { t: 'Historial', f: vHistorial }, bloqueos: { t: 'Bloqueos', f: vBloqueos }, sabana: { t: 'Sábana', f: vSabana }, factoring: { t: 'Factoring', f: vFactoring }, laudus: { t: 'Laudus', f: vLaudus },
 };
 function pintar() {
   if (!YO) return;
@@ -360,56 +360,93 @@ async function vCliente(v, rut, aviso) {
 async function vAbonos(v, aviso) {
   cargando(v); clicks(v);
   try {
-    const l = await rpc('cob_abonos');
-    const pend = l.filter(x => ['pendiente', 'propuesto', 'revision_manual'].includes(x.estado)), conf = l.filter(x => x.estado === 'confirmado'), exc = l.filter(x => x.estado === 'excluido'), env = l.filter(x => x.estado === 'enviado_laudus');
+    const [l, q] = await Promise.all([rpc('cob_abonos'), rpc('cob_laudus_cola').catch(() => null)]);
+    const cola = {}; ((q && q.cola) || []).forEach(c => { cola[c.abono_id] = c; });
     const suma = xs => mm(xs.reduce((s, x) => s + x.monto, 0));
     const pistas = x => (x.pistas || []).map(p => `<div class="desc" style="border-left:3px solid #c9d3df; padding-left:8px; margin-top:4px">${p.dominio ? '<b>@' + h(p.dominio) + '</b> · ' : ''}${h(p.texto)}${p.quien ? ` <span class="muted">— ${h(p.quien)}, ${fecha(p.fecha)}</span>` : ''}</div>`).join('');
-    const etiquetas = x => `${x.nv ? ` <span class="pill">NV ${h(x.nv)}</span>` : ''}${x.anticipo ? ' <span class="pill amb">probable anticipo</span>' : ''}`;
+    const etiquetas = x => `${x.nv ? ` <span class="pill">NV ${h(x.nv)}</span>` : ''}${x.anticipo ? ' <span class="pill amb">anticipo</span>' : ''}`;
     const cab = x => `<div class="dos"><b>${h(x.pagador || x.descripcion)}</b><span class="num">${plata(x.monto)}</span></div>
-      <div class="desc">${fecha(x.fecha)} · ${h(x.banco || '')}${x.nv ? ' · NV ' + h(x.nv) : ''}${x.pagador ? ' · ' + h(x.descripcion) : ''} · <span class="pill">${x.fuente === 'banco' ? 'Fintoc' : 'Monday'}</span></div>`;
-    v.innerHTML = `${aviso ? `<div class="msg ok">${h(aviso)}</div>` : ''}
-      <div class="card"><h2>Por identificar <span class="pill amb">${pend.length}</span> <span class="muted">${suma(pend)}</span></h2>
-        <div class="muted">Plata que llegó al banco (Fintoc, al día) y aún no se sabe qué factura paga. Las facturas que se ofrecen son las pendientes en la última foto de Laudus. Elegirlas deja el pago en el log; no toca Laudus.</div>
-        <div class="dos" style="margin-top:6px"><span>Con pista (NV, trato en Zoho o correo)</span><b class="num">${pend.filter(x => (x.pistas || []).length).length} · ${suma(pend.filter(x => (x.pistas || []).length))}</b></div>
-        <div class="dos"><span>Sin pista</span><b class="num">${pend.filter(x => !(x.pistas || []).length).length} · ${suma(pend.filter(x => !(x.pistas || []).length))}</b></div>
-        ${pend.slice().sort((p, q) => ((q.pistas || []).length > 0) - ((p.pistas || []).length > 0) || q.monto - p.monto).map(x => `<div class="item" style="cursor:default" data-a="${h(x.id)}">${cab(x)}
-          <div>${etiquetas(x)}${(x.pistas || []).length ? '' : ' <span class="pill mal">sin pista</span>'}</div>${pistas(x)}
-          ${x.es_cliente ? '' : '<div class="muted">' + (x.rut ? 'El pagador no figura como cliente.' : 'El banco no informó el RUT del pagador.') + '</div>'}
-          ${esAdmin() ? `${x.candidatas.length ? `<div style="margin-top:6px">${x.candidatas.map(c => `<label style="display:flex; gap:8px; align-items:center; margin:4px 0; font-size:14px; color:inherit"><input type="checkbox" data-f="${c.folio}" style="width:20px; height:20px; flex:none"${Math.abs(c.saldo - x.monto) <= 100 ? ' checked' : ''}> FV ${c.folio} · saldo ${plata(c.saldo)} · vence ${fecha(c.vcto)}</label>`).join('')}</div>` : ''}
+      <div class="desc">${fecha(x.fecha)} · ${h(x.banco || '')}${x.pagador ? ' · ' + h(x.descripcion) : ''} · <span class="pill">${x.fuente === 'banco' ? 'Fintoc' : 'Monday'}</span></div>`;
+    const pend = l.filter(x => ['pendiente', 'propuesto', 'revision_manual'].includes(x.estado));
+    const conf = l.filter(x => x.estado === 'confirmado');
+    const tentativos = pend.filter(x => (x.candidatas || []).length);
+    const sinFactura = pend.filter(x => !(x.candidatas || []).length).sort((a, b) => (!!a.nv - !!b.nv) || b.monto - a.monto);
+    const nvForm = x => `<div class="fila" style="margin-top:6px"><input data-nv placeholder="NV (ej. 12901)" inputmode="numeric" autocomplete="off" value="${h(x.nv || '')}">
+            <button class="s" data-acc="nv">${x.nv ? 'Cambiar NV' : 'Asignar NV'}</button></div>`;
+    const cuadrar = x => esAdmin() ? `${(x.candidatas || []).length ? `<div style="margin-top:6px">${x.candidatas.map(c => `<label style="display:flex; gap:8px; align-items:center; margin:4px 0; font-size:14px; color:inherit"><input type="checkbox" data-f="${c.folio}" style="width:20px; height:20px; flex:none"${Math.abs(c.saldo - x.monto) <= 100 ? ' checked' : ''}> FV ${c.folio} · saldo ${plata(c.saldo)} · vence ${fecha(c.vcto)}</label>`).join('')}</div>` : ''}
             <div class="fila" style="margin-top:6px"><input data-otras placeholder="Otras FV (ej. 11890, 11894)" inputmode="numeric" autocomplete="off">
-              <button class="s" data-acc="confirmar">Cuadrar</button><button class="s mal" data-acc="excluir">No es cobranza</button></div>` : ''}
-          <div class="fila" style="margin-top:6px"><input data-nv placeholder="NV (ej. 12901)" inputmode="numeric" autocomplete="off" value="${h(x.nv || '')}">
-            <button class="s" data-acc="nv">${x.nv ? 'Cambiar NV' : 'Asignar NV'}</button></div></div>`).join('') || '<div class="muted">Nada pendiente.</div>'}</div>
-      <div class="card"><h2>Cuadrados, sin cobro en Laudus anotado <span class="pill">${conf.length}</span> <span class="muted">${suma(conf)}</span></h2>
-        <div class="muted">Ya se sabe qué factura pagan. No viajan solos a Laudus: entran cuando Jose corre <b>enviar_laudus.ps1</b> en su PC y escribe <b>pasa</b> (uno solo para todos). Si alguno está mal, «Reabrir» lo saca antes del envío.</div>
-        ${conf.map(x => `<div class="item" style="cursor:default" data-a="${h(x.id)}">${cab(x)}
-          <div class="desc">${x.facturas.map(f => `<a href="#" data-ir="factura/${f.folio}">FV ${f.folio}</a> (${plata(f.total)})`).join(' · ')}${x.facturas.length ? ` · suma ${plata(x.facturas.reduce((s, f) => s + f.total, 0))}` : ''}</div>
-          ${pistas(x)}
-          ${esAdmin() ? '<button class="s" data-acc="reabrir" style="margin-top:6px">Reabrir</button>' : ''}</div>`).join('') || '<div class="muted">Ninguno.</div>'}</div>
-      ${env.length ? `<div class="card"><details><summary>Ya en Laudus (${env.length} · ${suma(env)})</summary><div class="muted">Historial: abonos cuyo cobro ya quedó escrito en Laudus, con su número. Sirven para buscar un pago y comprobar que no se repita.</div>${env.map(x => `<div class="item" style="cursor:default">${cab(x)}<div class="desc">${x.facturas.map(f => 'FV ' + f.folio).join(' · ')} · cobro Laudus <b>${h(x.laudus_cobro || '')}</b></div></div>`).join('')}</details></div>` : ''}
-      <div class="card"><details><summary>No son cobranza (${exc.length} · ${suma(exc)})</summary>
-        ${exc.map(x => `<div class="item" style="cursor:default" data-a="${h(x.id)}">${cab(x)}<div class="muted">${h(x.motivo || '')}</div>${esAdmin() ? '<button class="s" data-acc="reabrir" style="margin-top:6px">Reabrir</button>' : ''}</div>`).join('')}</details></div>`;
-    v.addEventListener('click', async e => {
-      const b = e.target.closest('[data-acc]'); if (!b) return;
-      const fila = b.closest('[data-a]'), x = l.find(y => y.id === fila.dataset.a), acc = b.dataset.acc;
-      let folios = null, motivo = null;
-      if (acc === 'confirmar') {
-        folios = [...fila.querySelectorAll('[data-f]:checked')].map(c => Number(c.dataset.f)).concat((fila.querySelector('[data-otras]').value.match(/\d+/g) || []).map(Number));
-        if (!folios.length) { alert('Marca o escribe al menos una factura.'); return; }
-        if (!confirm(`Cuadrar ${plata(x.monto)} con FV ${folios.join(', ')}? Deja el pago en el log y no se puede borrar.`)) return;
-      } else if (acc === 'excluir') { motivo = prompt('¿Por qué no es cobranza? (préstamo, traspaso propio, sobregiro…)'); if (!motivo) return; }
-      else if (acc === 'nv') {
-        const nv = fila.querySelector('[data-nv]').value.trim();
-        b.disabled = true;
-        try { await rpc('cob_abono_nv', { p_id: x.id, p_nv: nv, p_nota: null }); vAbonos(v, nv ? `NV ${nv} asignada.` : 'NV quitada.'); }
-        catch (err) { alert(err.message); b.disabled = false; }
-        return;
-      }
-      else if (!confirm('¿Reabrir este abono? Los pagos ya anotados en el log no se borran.')) return;
+              <button class="s" data-acc="confirmar">Cuadrar</button><button class="s mal" data-acc="excluir">No es cobranza</button></div>` : '';
+    const estadoEnvio = x => {
+      const c = cola[x.id];
+      if (!c) return '<div class="muted">Por enviar a Laudus.</div>';
+      if (c.estado === 'fallido') return '<div class="msg err">Laudus lo rechazó la última vez; se reintenta en el próximo envío.</div>';
+      if (c.clase === 'ya_en_laudus') return '<div class="muted">Laudus ya no muestra esta factura pendiente: otra persona ingresó el cobro. Pasa al historial.</div>';
+      if (c.clase === 'aparte') return `<div class="msg err">No va en el envío automático: ${h(c.motivo || '')}.</div>`;
+      if (c.estado === 'aprobado') return '<div class="muted">Aprobado: entra en la próxima corrida de enviar_laudus.ps1.</div>';
+      return `<div class="muted">Va en el próximo envío (${h(c.clase)}).</div>`;
+    };
+    v.innerHTML = `${aviso ? `<div class="msg ok">${h(aviso)}</div>` : ''}
+      <div class="card"><h2>Con factura <span class="pill">${conf.length + tentativos.length}</span> <span class="muted">${suma(conf.concat(tentativos))}</span></h2>
+        <div class="muted">Arriba los que ya tienen factura y esperan ir a Laudus: entran cuando Jose corre <b>enviar_laudus.ps1</b> y escribe <b>pasa</b>, uno solo para todos. Abajo los que tienen una factura posible en Laudus y falta elegirla. «Reabrir» saca uno antes del envío.</div>
+        ${conf.sort((a, b) => b.monto - a.monto).map(x => `<div class="item" style="cursor:default" data-a="${h(x.id)}">${cab(x)}
+          <div class="desc">${x.facturas.map(f => `<a href="#" data-ir="factura/${f.folio}">FV ${f.folio}</a> (${plata(f.total)})`).join(' · ')}${etiquetas(x)}</div>
+          ${estadoEnvio(x)}${pistas(x)}
+          ${esAdmin() ? '<button class="s" data-acc="reabrir" style="margin-top:6px">Reabrir</button>' : ''}</div>`).join('')}
+        ${tentativos.sort((a, b) => b.monto - a.monto).map(x => `<div class="item" style="cursor:default" data-a="${h(x.id)}">${cab(x)}
+          <div><span class="pill amb">factura tentativa</span>${etiquetas(x)}</div>${pistas(x)}${cuadrar(x)}${nvForm(x)}</div>`).join('')}
+        ${conf.length + tentativos.length ? '' : '<div class="muted">Nada.</div>'}</div>
+      <div class="card"><h2>Sin factura <span class="pill amb">${sinFactura.length}</span> <span class="muted">${suma(sinFactura)}</span></h2>
+        <div class="muted">Llegó plata y no hay factura pendiente en Laudus que calce. Primero los que tampoco tienen NV; después los anticipos con NV que esperan su factura.</div>
+        ${sinFactura.map(x => `<div class="item" style="cursor:default" data-a="${h(x.id)}">${cab(x)}
+          <div>${x.nv ? '' : '<span class="pill mal">sin NV</span>'}${etiquetas(x)}</div>${pistas(x)}
+          ${x.es_cliente ? '' : '<div class="muted">' + (x.rut ? 'El pagador no figura como cliente.' : 'El banco no informó el RUT del pagador.') + '</div>'}
+          ${cuadrar(x)}${nvForm(x)}</div>`).join('') || '<div class="muted">Nada.</div>'}</div>`;
+    v.addEventListener('click', accionesAbono(v, l, vAbonos));
+  } catch (e) { falla(v, e); }
+}
+function accionesAbono(v, l, recargar) {
+  return async e => {
+    const b = e.target.closest('[data-acc]'); if (!b) return;
+    const fila = b.closest('[data-a]'), x = l.find(y => y.id === fila.dataset.a), acc = b.dataset.acc;
+    let folios = null, motivo = null;
+    if (acc === 'nv') {
+      const nv = fila.querySelector('[data-nv]').value.trim();
       b.disabled = true;
-      try { await rpc('cob_abono_accion', { p_id: x.id, p_accion: acc, p_folios: folios, p_motivo: motivo }); vAbonos(v, acc === 'confirmar' ? 'Abono cuadrado.' : acc === 'excluir' ? 'Abono marcado como no cobranza.' : 'Abono reabierto.'); }
+      try { await rpc('cob_abono_nv', { p_id: x.id, p_nv: nv, p_nota: null }); recargar(v, nv ? `NV ${nv} asignada.` : 'NV quitada.'); }
       catch (err) { alert(err.message); b.disabled = false; }
-    });
+      return;
+    }
+    if (acc === 'confirmar') {
+      folios = [...fila.querySelectorAll('[data-f]:checked')].map(c => Number(c.dataset.f)).concat((fila.querySelector('[data-otras]').value.match(/\d+/g) || []).map(Number));
+      if (!folios.length) { alert('Marca o escribe al menos una factura.'); return; }
+      if (!confirm(`Cuadrar ${plata(x.monto)} con FV ${folios.join(', ')}? Deja el pago en el log y no se puede borrar.`)) return;
+    } else if (acc === 'excluir') { motivo = prompt('¿Por qué no es cobranza? (préstamo, traspaso propio, sobregiro…)'); if (!motivo) return; }
+    else if (!confirm('¿Reabrir este abono? Los pagos ya anotados en el log no se borran.')) return;
+    b.disabled = true;
+    try { await rpc('cob_abono_accion', { p_id: x.id, p_accion: acc, p_folios: folios, p_motivo: motivo }); recargar(v, acc === 'confirmar' ? 'Abono cuadrado.' : acc === 'excluir' ? 'Abono marcado como no cobranza.' : 'Abono reabierto.'); }
+    catch (err) { alert(err.message); b.disabled = false; }
+  };
+}
+
+/* ---- Historial de abonos: ya en Laudus y no cobranza ---- */
+async function vHistorial(v, aviso) {
+  cargando(v); clicks(v);
+  try {
+    const l = await rpc('cob_abonos');
+    const env = l.filter(x => x.estado === 'enviado_laudus'), exc = l.filter(x => x.estado === 'excluido');
+    const suma = xs => mm(xs.reduce((s, x) => s + x.monto, 0));
+    const cab = x => `<div class="dos"><b>${h(x.pagador || x.descripcion)}</b><span class="num">${plata(x.monto)}</span></div>
+      <div class="desc">${fecha(x.fecha)} · ${h(x.banco || '')}${x.pagador ? ' · ' + h(x.descripcion) : ''} · <span class="pill">${x.fuente === 'banco' ? 'Fintoc' : 'Monday'}</span></div>`;
+    v.innerHTML = `${aviso ? `<div class="msg ok">${h(aviso)}</div>` : ''}
+      <div class="card"><input id="hi-q" placeholder="Buscar pagador, FV, cobro o monto" autocomplete="off"></div>
+      <div class="card"><h2>Ya en Laudus <span class="pill ok">${env.length}</span> <span class="muted">${suma(env)}</span></h2>
+        <div class="muted">Abonos cuyo cobro está en Laudus: con número, los que enviamos nosotros; sin número, los que ya había ingresado otra persona.</div>
+        ${env.map(x => `<div class="item hi" style="cursor:default" data-t="${h([x.pagador, x.descripcion, x.monto, x.laudus_cobro, ...x.facturas.map(f => f.folio)].join(' ').toLowerCase())}">${cab(x)}
+          <div class="desc">${x.facturas.map(f => `<a href="#" data-ir="factura/${f.folio}">FV ${f.folio}</a>`).join(' · ')}${x.laudus_cobro ? ` · cobro Laudus <b>${h(x.laudus_cobro)}</b>` : ' · ya estaba en Laudus'}</div></div>`).join('')}</div>
+      <div class="card"><h2>No son cobranza <span class="pill">${exc.length}</span> <span class="muted">${suma(exc)}</span></h2>
+        ${exc.map(x => `<div class="item hi" style="cursor:default" data-a="${h(x.id)}" data-t="${h([x.pagador, x.descripcion, x.monto, x.motivo].join(' ').toLowerCase())}">${cab(x)}<div class="muted">${h(x.motivo || '')}</div>${esAdmin() ? '<button class="s" data-acc="reabrir" style="margin-top:6px">Reabrir</button>' : ''}</div>`).join('')}</div>`;
+    v.querySelector('#hi-q').oninput = e => { const t = e.target.value.trim().toLowerCase().replace(/[.$]/g, ''); v.querySelectorAll('.hi').forEach(d => { d.style.display = !t || d.dataset.t.replace(/[.$]/g, '').includes(t) ? '' : 'none'; }); };
+    v.addEventListener('click', accionesAbono(v, l, vHistorial));
   } catch (e) { falla(v, e); }
 }
 
