@@ -556,8 +556,9 @@ async function vBloqueos(v, aviso) {
       <div class="desc">${h(b.motivo || '')}</div>
       ${b.documentos ? `<div class="muted">${h(b.documentos)}</div>` : ''}
       ${b.para_desbloquear ? `<div class="muted">Para desbloquear: ${h(b.para_desbloquear)}</div>` : ''}
+      ${(b.deudas_anuladas || []).map(d => `<div class="msg err"><b>Deuda anulada con NC ${d.nc}:</b> FV ${d.folio} por ${plata(d.monto)}${d.fecha ? ' (NC del ' + fecha(d.fecha) + ')' : ''}. ${h(d.motivo)} <b>Cero negocio hasta que pague.</b></div>`).join('')}
       <div class="muted">Bloqueó ${h(b.bloqueado_por || '¿?')} ${b.bloqueado_en ? hora(b.bloqueado_en) : h(b.desde || '')}${b.fichas && b.fichas.length ? ' · fichas Laudus ' + b.fichas.join(', ') : ''}${b.sede ? ' · solo sede ' + h(b.sede_nombre || b.sede) : ''}${b.saldo_vencido ? ` · <span style="color:var(--mal)">vencido ${plata(b.saldo_vencido)}</span>` : ''}</div>
-      ${b.pedido_abierto ? '' : `<div class="fila" style="margin-top:6px"><button class="s" data-pedir>Pedir desbloqueo temporal</button>${yo.admin && b.aplicado_laudus !== true ? '<button class="s" data-apl>Marcar en Laudus</button>' : ''}</div>`}
+      ${b.pedido_abierto || (b.deudas_anuladas || []).length ? '' : `<div class="fila" style="margin-top:6px"><button class="s" data-pedir>Pedir desbloqueo temporal</button>${yo.admin && b.aplicado_laudus !== true ? '<button class="s" data-apl>Marcar en Laudus</button>' : ''}</div>`}
       <div data-form></div></div>`;
     let filtroO = '', filtroC = '';
     const pintarLista = () => {
