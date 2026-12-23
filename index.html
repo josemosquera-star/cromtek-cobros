@@ -543,7 +543,7 @@ async function vBloqueos(v, aviso) {
     };
     const pedido = p => `<div class="item" style="cursor:default" data-pid="${p.id}">
       <div class="dos"><b>${h(p.cliente || p.rut)}</b><span class="pill ${ESTADO[p.estado][1]}">${ESTADO[p.estado][0]}</span></div>
-      <div class="desc">Para <b>${h(p.para)}</b> · ${h(p.documento)}${p.ficha ? ' · ficha ' + p.ficha : ''}${p.nota ? ' · ' + h(p.nota) : ''}</div>
+      <div class="desc">Para <b>${h(({nota_venta:'hacer nota de venta',facturar:'facturar',despachar:'despachar'})[p.para] || p.para)}</b> · ${h(p.documento)}${p.ficha ? ' · ficha ' + p.ficha : ''}${p.nota ? ' · ' + h(p.nota) : ''}</div>
       <div class="muted">Pidió ${h(p.pedido_por)} ${hora(p.pedido_en)}${p.desbloqueado_por ? ` · desbloqueó ${h(p.desbloqueado_por)} ${hora(p.desbloqueado_en)}` : ''}${p.rechazado_por ? ` · rechazó ${h(p.rechazado_por)}: ${h(p.motivo_rechazo || '')}` : ''}${p.terminado_por ? ` · terminó ${h(p.terminado_por)} ${hora(p.terminado_en)}` : ''}${p.rebloqueado_por ? ` · re-bloqueó ${h(p.rebloqueado_por)} ${hora(p.rebloqueado_en)}` : ''}</div>
       ${p.aviso ? `<div class="msg amb" style="margin:6px 0 0">${h(p.aviso)}</div>` : ''}${botones(p)}</div>`;
     const laudus = b => (b.laudus_detalle && b.laudus_detalle.estado === 'parcial')
@@ -594,8 +594,8 @@ async function vBloqueos(v, aviso) {
       const fb = t.closest('[data-rut]'), b = fb && d.vigentes.find(x => x.rut === fb.dataset.rut && x.sede === fb.dataset.sede);
       if (t.closest('[data-pedir]')) {
         fb.querySelector('[data-form]').innerHTML = `<div class="card" style="margin:8px 0 0; padding:10px">
-          <label>Para</label><select data-para><option value="facturar">Facturar</option><option value="despachar">Despachar</option></select>
-          <label>Documento (FV, NV o guía)</label><input data-doc placeholder="Ej. FV 12190 / NV 13540 / GD 9210" autocomplete="off">
+          <label>Para</label><select data-para><option value="nota_venta">Hacer nota de venta</option><option value="facturar">Facturar</option><option value="despachar">Despachar</option></select>
+          <label>Documento (cotización, NV, FV o guía)</label><input data-doc placeholder="Ej. COT 881 / NV 13540 / FV 12190 / GD 9210" autocomplete="off">
           ${b.fichas && b.fichas.length > 1 ? `<label>Ficha de Laudus</label><select data-ficha>${b.fichas.map(f => `<option>${f}</option>`).join('')}</select>` : ''}
           <label>Nota (opcional)</label><input data-nota autocomplete="off">
           <div class="fila" style="margin-top:8px"><button class="s mal" data-enviar>Pedir</button><button class="s" data-cerrar>Cerrar</button></div></div>`;
