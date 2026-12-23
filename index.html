@@ -284,7 +284,7 @@ async function vFactura(v, folio, aviso) {
         ev.target.disabled = true;
         try {
           const r = await rpc('cob_hito', { p_folio: folio, p_tipo: ht.value, p_fecha: $('#h-fecha').value, p_monto: monto, p_entidad: $('#h-ent').value || null, p_nota: $('#h-nota').value || null });
-          vFactura(v, folio, `Hito registrado. Saldo: ${plata(r.saldo)}. Recuerda que Laudus se actualiza aparte.`);
+          vFactura(v, folio, `Hito registrado. Saldo: ${plata(r.saldo)}. Esto es el log de Cobros; Laudus se actualiza por la cola central de cobros.`);
         } catch (e) { msg($('#h-msg'), 'err', e.message); ev.target.disabled = false; }
       };
     }
@@ -381,12 +381,13 @@ async function vAbonos(v, aviso) {
               <button class="s" data-acc="confirmar">Cuadrar</button><button class="s mal" data-acc="excluir">No es cobranza</button></div>` : '';
     const estadoEnvio = x => {
       const c = cola[x.id];
-      if (!c) return '<div class="muted">Por enviar a Laudus.</div>';
-      if (c.estado === 'fallido') return '<div class="msg err">Laudus lo rechazó la última vez; se reintenta en el próximo envío.</div>';
+      if (!c) return '<div class="muted">Por pedir a Laudus.</div>';
+      if (c.estado === 'pedido') return '<div class="muted">Pedido en la cola central de Laudus: espera la aprobación en cromtek-laudus.</div>';
+      if (c.estado === 'dudoso') return '<div class="msg err">Laudus no contestó al escribirlo: se revisa a mano por la nota antes de volver a pedirlo.</div>';
+      if (c.estado === 'fallido') return '<div class="msg err">La última vez no entró en Laudus; se vuelve a pedir en el próximo lote.</div>';
       if (c.clase === 'ya_en_laudus') return '<div class="muted">Laudus ya no muestra esta factura pendiente: otra persona ingresó el cobro. Pasa al historial.</div>';
-      if (c.clase === 'aparte') return `<div class="msg err">No va en el envío automático: ${h(c.motivo || '')}.</div>`;
-      if (c.estado === 'aprobado') return '<div class="muted">Aprobado: entra en la próxima corrida de enviar_laudus.ps1.</div>';
-      return `<div class="muted">Va en el próximo envío (${h(c.clase)}).</div>`;
+      if (c.clase === 'aparte') return `<div class="msg err">No se pide solo: ${h(c.motivo || '')}.</div>`;
+      return `<div class="muted">Va en el próximo lote a la cola de Laudus (${h(c.clase)}).</div>`;
     };
     v.innerHTML = `${aviso ? `<div class="msg ok">${h(aviso)}</div>` : ''}
       <div class="card"><h2>Con factura tentativa <span class="pill">${tentativos.length}</span> <span class="muted">${suma(tentativos)}</span></h2>
@@ -453,8 +454,8 @@ async function vHistorial(v, aviso) {
 async function vLaudus(v, aviso) {
   cargando(v); clicks(v);
   try {
-    const [d, q] = await Promise.all([rpc('cob_laudus'), rpc('cob_laudus_cola')]);
-    if (!d.foto) { v.innerHTML = '<div class="card"><h2>Laudus</h2><div class="muted">Aún no hay foto de Laudus. Se toma en el PC de Jose con <b>foto_laudus.ps1</b> (carpeta COBROS). Solo lee: no cambia nada en Laudus.</div></div>'; return; }
+    const [d, q, w] = await Promise.all([rpc('cob_laudus'), rpc('cob_laudus_cola'), rpc('cob_laudus_pedidos').catch(() => null)]);
+    if (!d.foto) { v.innerHTML = '<div class="card"><h2>Laudus</h2><div class="muted">Aún no hay foto de Laudus. Se toma sola por la cola de lectura (lunes a viernes 07:40, 12:40, 17:40 y 19:30; sábados 10:40).</div></div>'; return; }
     const G = [
       ['falta_cobro', 'Pagada en el log, abierta en Laudus', 'Falta ingresar el cobro en Laudus. Es la cola a revisar.'],
       ['falta_cobro_factoring', 'Cedida a factoring, abierta en Laudus', 'Segunda tanda: se revisa aparte.'],
@@ -464,7 +465,7 @@ async function vLaudus(v, aviso) {
       ['arrastre', 'Arrastre histórico (2019 y antes)', 'Laudus las muestra abiertas y el log las da por pagadas. No van a la cola de cobros.'],
     ];
     const r = d.resumen, ok = r.ok || { n: 0 };
-    v.innerHTML = cobrosLaudus(q, aviso) + `<div class="card"><h2>Laudus contra el log</h2>
+    v.innerHTML = cobrosLaudus(q, w, aviso) + `<div class="card"><h2>Laudus contra el log</h2>
         <div class="muted">Foto de Laudus del ${fecha(d.foto.tomada.slice(0, 10))} a las ${new Date(d.foto.tomada).toLocaleTimeString('es-CL', { hour: '2-digit', minute: '2-digit' })}. Solo lectura: aquí no se ingresa nada en Laudus.</div>
         <div class="dos" style="margin-top:8px"><span>Pendiente en Laudus</span><b class="num">${d.foto.n} · ${mm(d.foto.monto)}</b></div>
         <div class="dos"><span>Abierto en el log</span><b class="num">${d.log.n} · ${mm(d.log.monto)}</b></div>
@@ -476,47 +477,32 @@ async function vLaudus(v, aviso) {
           <div class="desc">Laudus ${plata(x.saldo_laudus)} · log ${plata(x.saldo_log)}${x.total != null ? ' · total ' + plata(x.total) : ''}${x.total_distinto ? ' · total en Laudus ' + plata(x.total_laudus) : ''}</div>
           ${x.hitos.length ? `<div class="desc">${x.hitos.map(e => `${e.tipo === 'pago_factoring' ? 'Cesión' : 'Pago'} ${e.fecha ? fecha(e.fecha) : 'sin fecha'} ${plata(e.monto)}`).join(' · ')}</div>` : ''}</div>`).join('')}</details></div>`; }).join('')}
       ${d.filas.length ? '' : '<div class="card"><div class="msg ok">Laudus y el log coinciden.</div></div>'}`;
-    const sig = v.querySelector('#cl-sig');
-    if (sig) sig.onclick = async e => {
-      const b = e.target.closest('button'); if (!b) return;
-      const id = sig.dataset.abono, m = sig.querySelector('#cl-msg');
-      try {
-        if (b.dataset.a === 'pasa') { b.disabled = true; await rpc('cob_laudus_pasa', { p_abono: id }); vLaudus(v, 'Aprobado. Queda esperando que corras enviar_laudus.ps1.'); }
-        if (b.dataset.a === 'nopasa') { sig.querySelector('#cl-np').style.display = ''; }
-        if (b.dataset.a === 'nopasa-ok') { const mot = sig.querySelector('#cl-mot').value.trim(); if (!mot) { msg(m, 'err', 'Escribe por qué no pasa.'); return; } b.disabled = true; await rpc('cob_laudus_no_pasa', { p_abono: id, p_motivo: mot }); vLaudus(v, 'Anotado: no pasa.'); }
-      } catch (er) { msg(m, 'err', er.message); b.disabled = false; }
-    };
   } catch (e) { falla(v, e); }
 }
-function cobrosLaudus(q, aviso) {
+function cobrosLaudus(q, w, aviso) {
   if (!q || !q.foto) return '';
-  const cola = q.cola || [], hechos = q.aprobados || [];
-  const por = cola.filter(x => x.cuerpo && ['propuesto', 'fallido'].includes(x.estado));
-  const esperan = hechos.filter(x => x.estado === 'aprobado'), colgados = hechos.filter(x => x.estado === 'enviando');
-  const enviados = hechos.filter(x => x.estado === 'enviado'), raros = hechos.filter(x => ['negado', 'fallido'].includes(x.estado));
-  const s = por[0], suma = xs => xs.reduce((a, x) => a + Number(x.monto || 0), 0);
+  const cola = q.cola || [], peds = (w && w.pedidos) || [];
+  const por = cola.filter(x => x.cuerpo && ['propuesto', 'fallido'].includes(x.estado) && x.clase !== 'aparte');
   const aparte = cola.filter(x => x.clase === 'aparte' && ['propuesto', 'fallido'].includes(x.estado));
+  const suma = xs => xs.reduce((a, x) => a + Number(x.monto || 0), 0);
+  const E = { pendiente: ['Espera aprobación', 'amb'], aprobada: ['Aprobado', 'amb'], escribiendo: ['Escribiendo', 'amb'], escrita: ['En Laudus', 'ok'],
+              error: ['No entró', 'mal'], dudosa: ['Dudoso: revisar a mano', 'mal'], rechazada: ['Rechazado', ''], retirada: ['Retirado', ''] };
+  const vivos = peds.filter(x => ['pendiente', 'aprobada', 'escribiendo'].includes(x.estado)), malos = peds.filter(x => ['error', 'dudosa'].includes(x.estado));
   const lin = f => `<div class="desc">FV ${f.folio} · ${h(f.cliente || '')} · aplica <b>${plata(f.monto)}</b> · saldo en Laudus ${plata(f.saldo_laudus)}</div>`;
+  const ped = x => `<div class="item" style="cursor:default"><div class="dos"><span>n.º ${x.id}${x.lote ? ' · lote ' + h(x.lote) : ''}</span><span class="pill ${(E[x.estado] || ['', ''])[1]}">${(E[x.estado] || [h(x.estado)])[0]}</span></div>
+      <div class="desc">${h(x.motivo || '')}${x.cobro ? ' · cobro Laudus <b>' + h(x.cobro) + '</b>' : ''}</div>${x.error ? `<div class="msg err">${h(x.error)}</div>` : ''}</div>`;
   return `<div class="card"><h2>Cobros para Laudus</h2>
-    <div class="muted">Propuestas sobre la foto del ${fecha(q.foto.tomada.slice(0, 10))}. Jose aprueba de a uno con «Pasa»; se escriben en Laudus solo al correr <b>enviar_laudus.ps1</b> en su PC, que antes revisa el saldo y que el cobro no exista.</div>
+    <div class="muted">El agente pide cada cobro a la cola central de Laudus, por lotes, con el cuerpo armado sobre la foto del día. Jose los aprueba en <a href="https://josemosquera-star.github.io/cromtek-laudus/" target="_blank" rel="noopener">cromtek-laudus</a>; el escritor del PC revisa saldo y que el cobro no exista, escribe una vez y relee.</div>
     ${aviso ? `<div class="msg ok">${h(aviso)}</div>` : ''}
-    <div class="dos" style="margin-top:8px"><span>Por aprobar</span><b class="num">${por.length} · ${mm(suma(por))}</b></div>
-    <div class="dos"><span>Aprobados, esperando envío</span><b class="num">${esperan.length}</b></div>
-    <div class="dos"><span>Enviados a Laudus</span><b class="num">${enviados.length}</b></div>
-    ${colgados.length ? `<div class="msg err">${colgados.length} cobro(s) quedaron «enviando»: revisar en Laudus por la nota (${colgados.map(x => h(x.abono_id)).join(', ')}).</div>` : ''}
-    ${s ? `<div class="item" style="cursor:default;margin-top:10px" id="cl-sig" data-abono="${h(s.abono_id)}">
-      <div class="dos"><b>${h(s.pagador || s.abono_id)}</b><span class="num">${plata(s.monto)}</span></div>
-      <div class="desc">${fecha(s.fecha)} · ${h(s.banco || '')} · <span class="pill">${h(s.clase)}</span>${s.estado === 'fallido' ? ' <span class="pill mal">falló antes</span>' : ''}</div>
-      <div class="desc">${h(s.motivo || '')}${Number(s.ajuste) ? ' · ajuste ' + plata(s.ajuste) : ''}</div>
-      ${(s.facturas || []).map(lin).join('')}
-      <div class="fila" style="margin-top:8px"><button class="s ok" data-a="pasa">Pasa</button><button class="s" data-a="nopasa">No pasa</button></div>
-      <div id="cl-np" style="display:none;margin-top:6px"><input id="cl-mot" placeholder="Por qué no pasa"><button class="s" data-a="nopasa-ok" style="margin-top:6px">Anotar</button></div>
-      <div id="cl-msg"></div></div>` : '<div class="msg ok" style="margin-top:8px">No quedan cobros por aprobar.</div>'}
-    ${por.length > 1 ? `<details style="margin-top:8px"><summary>Los que siguen (${por.length - 1})</summary>${por.slice(1).map(x => `<div class="item" style="cursor:default"><div class="dos"><span>${h(x.pagador || x.abono_id)} <span class="pill">${h(x.clase)}</span></span><span class="num">${plata(x.monto)}</span></div>${(x.facturas || []).map(lin).join('')}</div>`).join('')}</details>` : ''}
-    ${aparte.length ? `<div style="margin-top:12px"><b>Cuadrados que no van en el envío automático (${aparte.length})</b><div class="muted">Necesitan una decisión o un ajuste a mano en Laudus.</div>
+    <div class="dos" style="margin-top:8px"><span>Listos para el próximo lote</span><b class="num">${por.length} · ${mm(suma(por))}</b></div>
+    <div class="dos"><span>En la cola, esperando</span><b class="num">${vivos.length}</b></div>
+    <div class="dos"><span>Escritos en Laudus (7 días)</span><b class="num">${peds.filter(x => x.estado === 'escrita').length}</b></div>
+    ${malos.length ? `<div class="msg err">${malos.length} pedido(s) no entraron o quedaron dudosos: ver abajo. Un dudoso no se vuelve a pedir sin revisarlo.</div>` : ''}
+    ${por.length ? `<details style="margin-top:8px"><summary>Listos (${por.length})</summary>${por.map(x => `<div class="item" style="cursor:default"><div class="dos"><span>${h(x.pagador || x.abono_id)} <span class="pill">${h(x.clase)}</span></span><span class="num">${plata(x.monto)}</span></div>${(x.facturas || []).map(lin).join('')}</div>`).join('')}</details>` : ''}
+    ${aparte.length ? `<div style="margin-top:12px"><b>Cuadrados que no se piden solos (${aparte.length})</b><div class="muted">Necesitan una decisión de Jose antes de pedirse.</div>
       ${aparte.map(x => `<div class="item" style="cursor:default"><div class="dos"><b>${h(x.pagador || x.abono_id)}</b><span class="num">${plata(x.monto)}</span></div>
         <div class="desc">${fecha(x.fecha)} · ${h(x.banco || '')}</div>${(x.facturas || []).map(lin).join('')}<div class="msg err">${h(x.motivo || '')}</div></div>`).join('')}</div>` : ''}
-    ${enviados.length || raros.length ? `<details style="margin-top:8px"><summary>Enviados y no enviados (${enviados.length + raros.length})</summary>${[...enviados, ...raros].map(x => `<div class="dos"><span>${h(x.abono_id)}</span><span>${x.estado === 'enviado' ? 'cobro Laudus ' + h(x.laudus_cobro) : `<span class="pill mal">${h(x.estado)}</span>`}</span></div>`).join('')}</details>` : ''}
+    ${peds.length ? `<details style="margin-top:8px"${vivos.length || malos.length ? ' open' : ''}><summary>Pedidos a la cola, últimos 7 días (${peds.length})</summary>${peds.map(ped).join('')}</details>` : ''}
   </div>`;
 }
 
@@ -535,17 +521,18 @@ async function vBloqueos(v, aviso) {
     const abiertos = d.pedidos.filter(p => ['pedido', 'desbloqueado', 'terminado'].includes(p.estado)), cerrados = d.pedidos.filter(p => !abiertos.includes(p));
     const botones = p => {
       const b = [];
-      if (p.estado === 'pedido' && yo.desbloquea) b.push('<button class="s mal" data-pd="desbloqueado">Desbloqueé en Laudus</button>', '<button class="s" data-pd="rechazado">Rechazar</button>');
+      if (p.estado === 'pedido' && yo.desbloquea) b.push('<button class="s" data-pd="rechazado">Rechazar</button>');
       if (p.estado === 'pedido' && (p.mio || yo.admin)) b.push('<button class="s" data-pd="cancelado">Cancelar</button>');
       if (p.estado === 'desbloqueado' && (p.mio || yo.admin)) b.push('<button class="s ok" data-pd="terminado">Terminé</button>');
-      if (['desbloqueado', 'terminado'].includes(p.estado) && yo.desbloquea) b.push('<button class="s" data-pd="rebloqueado">Volví a bloquear</button>');
       return b.length ? `<div class="fila" style="margin-top:6px">${b.join('')}</div>` : '';
     };
     const pedido = p => `<div class="item" style="cursor:default" data-pid="${p.id}">
       <div class="dos"><b>${h(p.cliente || p.rut)}</b><span class="pill ${ESTADO[p.estado][1]}">${ESTADO[p.estado][0]}</span></div>
       <div class="desc">Para <b>${h(({nota_venta:'hacer nota de venta',facturar:'facturar',despachar:'despachar'})[p.para] || p.para)}</b>${p.documento ? ' · ' + h(p.documento) : ''}${p.ficha ? ' · ficha ' + p.ficha : ''}${p.nota ? ' · ' + h(p.nota) : ''}</div>
       <div class="muted">Pidió ${h(p.pedido_por)} ${hora(p.pedido_en)}${p.desbloqueado_por ? ` · desbloqueó ${h(p.desbloqueado_por)} ${hora(p.desbloqueado_en)}` : ''}${p.rechazado_por ? ` · rechazó ${h(p.rechazado_por)}: ${h(p.motivo_rechazo || '')}` : ''}${p.terminado_por ? ` · terminó ${h(p.terminado_por)} ${hora(p.terminado_en)}` : ''}${p.rebloqueado_por ? ` · re-bloqueó ${h(p.rebloqueado_por)} ${hora(p.rebloqueado_en)}` : ''}</div>
-      ${p.aviso ? `<div class="msg amb" style="margin:6px 0 0">${h(p.aviso)}</div>` : ''}${botones(p)}</div>`;
+      ${(p.laudus || []).map(l => `<div class="desc">${l.accion === 'desbloqueo' ? 'Desbloqueo' : 'Re-bloqueo'} en Laudus: ${l.escritura ? `pedido n.º ${l.escritura} a la cola central · ${h({ pendiente: 'espera aprobación en cromtek-laudus', aprobada: 'aprobado', escribiendo: 'escribiendo', escrita: 'escrito', error: 'no entró', dudosa: 'dudoso', rechazada: 'rechazado', retirada: 'retirado' }[l.escritura_estado] || l.escritura_estado || '')}` : h({ leyendo: 'leyendo la ficha en Laudus', hecho: 'hecho', error: 'error' }[l.estado] || l.estado)}${l.nota ? ' · ' + h(l.nota) : ''}</div>`).join('')}
+      ${p.estado === 'pedido' && !p.ficha ? '<div class="msg amb" style="margin:6px 0 0">Falta la ficha de Laudus: sin ficha no se puede pedir el desbloqueo.</div>' : ''}
+      ${p.aviso && !/bloquear en Laudus/.test(p.aviso) ? `<div class="msg amb" style="margin:6px 0 0">${h(p.aviso)}</div>` : ''}${botones(p)}</div>`;
     const laudus = b => (b.laudus_detalle && b.laudus_detalle.estado === 'parcial')
         ? `<span class="pill amb">Parcial en Laudus: fichas ${(b.laudus_detalle.bloqueadas || []).join(', ')} sí, ${(b.laudus_detalle.libres || []).join(', ')} no</span>`
       : b.aplicado_laudus === true ? `<span class="pill ok">En Laudus${b.aplicado_en ? ' ' + hora(b.aplicado_en) : ''}</span>`
@@ -558,7 +545,7 @@ async function vBloqueos(v, aviso) {
       ${b.para_desbloquear ? `<div class="muted">Para desbloquear: ${h(b.para_desbloquear)}</div>` : ''}
       ${(b.deudas_anuladas || []).map(d => `<div class="msg err"><b>Deuda anulada con NC ${d.nc}:</b> FV ${d.folio} por ${plata(d.monto)}${d.fecha ? ' (NC del ' + fecha(d.fecha) + ')' : ''}. ${h(d.motivo)} <b>Cero negocio hasta que pague.</b></div>`).join('')}
       <div class="muted">Bloqueó ${h(b.bloqueado_por || '¿?')} ${b.bloqueado_en ? hora(b.bloqueado_en) : h(b.desde || '')}${b.fichas && b.fichas.length ? ' · fichas Laudus ' + b.fichas.join(', ') : ''}${b.sede ? ' · solo sede ' + h(b.sede_nombre || b.sede) : ''}${b.saldo_vencido ? ` · <span style="color:var(--mal)">vencido ${plata(b.saldo_vencido)}</span>` : ''}</div>
-      ${b.pedido_abierto || (b.deudas_anuladas || []).length ? '' : `<div class="fila" style="margin-top:6px"><button class="s" data-pedir>Pedir desbloqueo temporal</button>${yo.admin && b.aplicado_laudus !== true ? '<button class="s" data-apl>Marcar en Laudus</button>' : ''}</div>`}
+      ${b.pedido_abierto || (b.deudas_anuladas || []).length ? '' : `<div class="fila" style="margin-top:6px"><button class="s" data-pedir>Pedir desbloqueo temporal</button></div>`}
       <div data-form></div></div>`;
     let filtroO = '', filtroC = '';
     const pintarLista = () => {
@@ -570,7 +557,7 @@ async function vBloqueos(v, aviso) {
       `<option value="${k}">${t} (${d.vigentes.filter(b => b[dim === 'fo' ? 'origen' : 'categoria'] === k).length})</option>`).join('')}</select>`;
     v.innerHTML = `${aviso ? `<div class="msg ok">${h(aviso)}</div>` : ''}
       <div class="card"><h2>Pedidos de desbloqueo <span class="pill${abiertos.length ? ' amb' : ''}">${abiertos.length}</span></h2>
-        <div class="muted">Pide cualquiera del comité. ${yo.desbloquea ? 'Tú desbloqueas y vuelves a bloquear en Laudus.' : 'Desbloquea y vuelve a bloquear en Laudus quien tiene ese permiso.'} Quien pidió marca «terminé» cuando emitió su documento.</div>
+        <div class="muted">Pide cualquiera del comité. El agente lee la ficha y pide el desbloqueo a la cola central de Laudus; Jose lo aprueba en <a href="https://josemosquera-star.github.io/cromtek-laudus/" target="_blank" rel="noopener">cromtek-laudus</a>. Quien pidió marca «terminé» cuando emitió su documento, y ahí se pide volver a bloquear de la misma forma.</div>
         ${abiertos.map(pedido).join('') || '<div class="muted" style="margin-top:6px">No hay pedidos abiertos.</div>'}
         ${cerrados.length ? `<details style="margin-top:8px"><summary>Últimos 30 días (${cerrados.length})</summary>${cerrados.map(pedido).join('')}</details>` : ''}</div>
       <div class="card"><h2>Bloqueados <span class="pill" id="bl-n">${d.vigentes.length}</span></h2>
@@ -615,21 +602,16 @@ async function vBloqueos(v, aviso) {
         } catch (err) { alert(err.message); btn.disabled = false; }
         return;
       }
-      if (t.closest('[data-apl]')) {
-        if (!confirm(`¿${b.cliente} ya está bloqueado en Laudus?`)) return;
-        try { await rpc('cob_bloqueo_aplicado', { p_rut: b.rut, p_aplicado: true, p_sede: b.sede, p_nota: null }); vBloqueos(v, `${b.cliente}: marcado en Laudus.`); } catch (err) { alert(err.message); }
-        return;
-      }
       const pd = t.closest('[data-pd]');
       if (pd) {
         const p = d.pedidos.find(x => x.id === Number(pd.closest('[data-pid]').dataset.pid)), acc = pd.dataset.pd;
         let nota = null;
         if (acc === 'rechazado') { nota = prompt('¿Por qué se rechaza?'); if (!nota) return; }
-        const textos = { desbloqueado: `¿Ya desbloqueaste a ${p.cliente} en Laudus?`, rebloqueado: `¿Ya volviste a bloquear a ${p.cliente} en Laudus?`, terminado: `¿Ya emitiste ${p.documento || (p.para === 'nota_venta' ? 'la nota de venta' : 'el documento')}?`, cancelado: '¿Cancelar este pedido?' };
+        const textos = { terminado: `¿Ya emitiste ${p.documento || (p.para === 'nota_venta' ? 'la nota de venta' : 'el documento')}?`, cancelado: '¿Cancelar este pedido?' };
         if (textos[acc] && !confirm(textos[acc])) return;
         pd.disabled = true;
         try { await rpc('cob_desbloqueo_marcar', { p_id: p.id, p_accion: acc, p_nota: nota });
-          vBloqueos(v, { desbloqueado: 'Marcado como desbloqueado. Quien pidió ya lo ve.', rechazado: 'Pedido rechazado.', terminado: 'Marcado «terminé». Falta volver a bloquear.', rebloqueado: 'Re-bloqueado. Pedido cerrado.', cancelado: 'Pedido cancelado.' }[acc]);
+          vBloqueos(v, { rechazado: 'Pedido rechazado.', terminado: 'Marcado «terminé». El agente pide volver a bloquear a la cola central de Laudus.', cancelado: 'Pedido cancelado.' }[acc]);
         } catch (err) { alert(err.message); pd.disabled = false; }
         return;
       }
