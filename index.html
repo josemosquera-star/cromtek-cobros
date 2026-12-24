@@ -409,6 +409,7 @@ async function vAbonos(v, aviso) {
       return `<div class="muted">Va en el próximo lote a la cola de Laudus (${h(c.clase)}).</div>`;
     };
     v.innerHTML = `${aviso ? `<div class="msg ok">${h(aviso)}</div>` : ''}
+      ${esAdmin() ? `<div class="card"><div class="dos"><span class="muted">Trae lo que Fintoc ya tiene de BCI, Chile y Scotiabank.</span><button class="s" id="ab-banco">Traer banco ahora</button></div><div id="ab-banco-msg"></div></div>` : ''}
       <div class="card"><h2>Con factura tentativa <span class="pill">${tentativos.length}</span> <span class="muted">${suma(tentativos)}</span></h2>
         <div class="muted">Plata que llegó y que tiene una factura posible en Laudus: falta elegirla y «Cuadrar». Los ya cuadrados que esperan ir a Laudus están en la pestaña Laudus (${conf.length}).</div>
         ${tentativos.sort((a, b) => b.monto - a.monto).map(x => `<div class="item" style="cursor:default" data-a="${h(x.id)}">${cab(x)}
@@ -421,7 +422,41 @@ async function vAbonos(v, aviso) {
           ${x.es_cliente ? '' : '<div class="muted">' + (x.rut ? 'El pagador no figura como cliente.' : 'El banco no informó el RUT del pagador.') + '</div>'}
           ${cuadrar(x)}${nvForm(x)}</div>`).join('') || '<div class="muted">Nada.</div>'}</div>`;
     v.addEventListener('click', accionesAbono(v, l, vAbonos));
+    botonBanco();
   } catch (e) { falla(v, e); }
+}
+/* Traer banco ahora: pide la carga a Fintoc y pregunta cada 3 segundos hasta que lo nuevo esté en los abonos.
+   Ninguna llamada espera en la base: cada una responde al tiro. La espera vive aquí, máximo 3 minutos. */
+let BANCO = null, BANCO_MSG = null;
+function pintarBanco() {
+  const b = $('#ab-banco'), m = $('#ab-banco-msg'); if (!b) return;
+  b.disabled = !!BANCO; b.textContent = BANCO ? 'Trayendo…' : 'Traer banco ahora';
+  if (BANCO) m.innerHTML = `<div class="muted">${h(BANCO)}</div>`; else if (BANCO_MSG) msg(m, BANCO_MSG[0], BANCO_MSG[1]); else m.innerHTML = '';
+}
+function botonBanco() { const b = $('#ab-banco'); if (b) { b.onclick = traerBanco; pintarBanco(); BANCO_MSG = BANCO ? BANCO_MSG : null; } }
+async function traerBanco() {
+  if (BANCO) return;
+  const hm = f => new Date(f).toLocaleTimeString('es-CL', { hour: '2-digit', minute: '2-digit', hour12: false });
+  const fin = (tipo, texto, recargar) => { BANCO = null; BANCO_MSG = [tipo, texto]; if (recargar && $('#ab-banco')) pintar(); else pintarBanco(); };
+  BANCO = 'Pidiendo a Fintoc…'; BANCO_MSG = null; pintarBanco();
+  try {
+    const p = await rpc('cob_fintoc_refrescar'), reciente = p.estado !== 'pedida', desde = reciente ? p.ultima_inicio : p.pedida;
+    const limite = Date.now() + 180000; let fallas = 0;
+    BANCO = reciente ? `Hubo una carga a las ${hm(desde)}: paso lo que llegó a los abonos…` : 'Fintoc está respondiendo…'; pintarBanco();
+    for (;;) {
+      let s = null;
+      try { s = await rpc('cob_fintoc_abonos', { p_desde: desde }); fallas = 0; } catch (e) { if (++fallas >= 3) throw e; }
+      if (s && s.estado === 'listo') {
+        const a = s.abonos || {}, sinId = a.pendientes ? ` Sin identificar: ${a.pendientes}.` : '';
+        const cola = reciente ? ` La última carga fue a las ${hm(desde)}; se puede pedir otra 10 minutos después.` : '';
+        return a.nuevos ? fin('ok', `${a.nuevos} ${a.nuevos === 1 ? 'movimiento nuevo' : 'movimientos nuevos'}: ${a.calzados || 0} con factura cuadrada, ${a.excluidos || 0} que no son cobranza.${sinId}${cola}`, true)
+          : fin('ok', `Sin novedades. Un abono de hace pocos minutos puede no aparecer todavía.${cola}`, true);
+      }
+      if (s && s.estado === 'falló') return fin('err', 'La carga de Fintoc falló: no entró nada nuevo. Prueba de nuevo en 10 minutos.');
+      if ((s && s.estado === 'no llegó') || Date.now() > limite) return fin('err', 'Fintoc no respondió en 3 minutos. Si la carga llega después, entra sola en la próxima vuelta del banco.');
+      await new Promise(ok => setTimeout(ok, 3000));
+    }
+  } catch (e) { fin('err', 'No se pudo traer el banco: ' + e.message); }
 }
 function accionesAbono(v, l, recargar) {
   return async e => {
