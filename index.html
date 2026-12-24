@@ -193,7 +193,7 @@ async function vCobranza(v) {
       <div><label>Buscar cliente, FV, RUT, OC o división</label><input id="co-q" value="${h(FILTRO.q)}" autocomplete="off"></div>
       <div><label>Antigüedad</label><select id="co-t"><option value="">Todas</option>${TRAMOS.map(t => `<option value="${t[0]}">${t[1]}${t[0] === 'al_dia' ? '' : ' días'}</option>`).join('')}</select></div>
       <div><label>Canal</label><select id="co-c"><option value="">Todos</option><option value="cobranza">Cobranza directa</option><option value="factoring">Factoring</option></select></div>
-    </div></div><div id="co-res"></div>`;
+    </div></div><div id="co-cuadre"></div><div id="co-res"></div>`;
   $('#co-t').value = FILTRO.tramo; $('#co-c').value = FILTRO.canal;
   let turno = 0;
   const buscar = async () => {
@@ -212,6 +212,25 @@ async function vCobranza(v) {
   let t; $('#co-q').oninput = () => { clearTimeout(t); t = setTimeout(buscar, 350); };
   $('#co-t').onchange = buscar; $('#co-c').onchange = buscar;
   buscar();
+  rpc('cob_cuadre').then(d => { const e = v.querySelector('#co-cuadre'); if (e) e.innerHTML = cuadreLaudus(d); })
+    .catch(() => { const e = v.querySelector('#co-cuadre'); if (e) e.innerHTML = '<div class="card"><div class="msg err">No se pudo comprobar si Cobranza cuadra con Laudus.</div></div>'; });
+}
+
+/* Cobranza se alimenta de Laudus: aquí se ve si el total cuadra y qué diferencias tienen explicación */
+function cuadreLaudus(d) {
+  const leido = d.leido ? new Date(d.leido) : null, horas = leido ? (Date.now() - leido) / 36e5 : 999;
+  const cuando = leido ? leido.toLocaleString('es-CL', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false }) : 'nunca';
+  const sin = d.sin_explicar || [], dif = sin.reduce((a, x) => a + Math.abs(x.app - x.laudus), 0);
+  const dia = new Date().getDay(), atrasado = horas > (dia === 0 ? 40 : dia === 1 ? 50 : 16) || (d.ultima_ronda && d.ultima_ronda.estado === 'error');
+  const estado = sin.length ? ['No cuadra con Laudus', 'mal'] : atrasado ? ['Lectura atrasada', 'amb'] : ['Cuadra con Laudus', 'ok'];
+  const signo = n => (n < 0 ? '−' : '+') + plata(Math.abs(n));
+  return `<div class="card"><div class="dos"><span>Última lectura de Laudus: <b>${h(cuando)}</b></span><span class="pill ${estado[1]}">${estado[0]}</span></div>
+    ${atrasado ? '<div class="msg err">La última lectura de Laudus no llegó a su hora: estos datos pueden estar viejos.</div>' : ''}
+    ${sin.length ? `<div class="msg err">${sin.length} factura(s) por ${plata(dif)} no calzan y no tienen explicación.</div>${sin.slice(0, 20).map(x => `<div class="desc">FV ${x.folio} · ${h(x.cliente)} · app ${plata(x.app)} · Laudus ${plata(x.laudus)}</div>`).join('')}` : ''}
+    <details><summary>Diferencias con Laudus</summary>
+      <div class="dos"><span>Laudus, desde 2025</span><b class="num">${d.laudus_n} · ${plata(d.laudus)}</b></div>
+      ${Object.entries(d.grupos || {}).map(([k, g]) => `<div class="dos"><span>${h(k)} (${g.n})</span><span class="num">${signo(g.monto)}</span></div>`).join('')}
+      <div class="dos"><span>Cobranza</span><b class="num">${d.app_n} · ${plata(d.app)}</b></div></details></div>`;
 }
 
 /* ---- Ficha de factura ---- */
