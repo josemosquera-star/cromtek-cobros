@@ -119,7 +119,7 @@ const SEG = { A: 'A · excelente', B: 'B · bueno', C: 'C · vigilar', D: 'D · 
 const pSeg = (s, sc) => s ? `<span class="pill seg-${s}">${sc != null ? sc + ' · ' : ''}${s === 'N' ? 'sin historial' : s}</span>` : '';
 const pNiv = n => n ? `<span class="pill mal">Bloqueo N${n}</span>` : '';
 const TG = { aviso: 'Aviso', cobro: 'Cobro', reitero: 'Reitero', respuesta: 'Respuesta', compromiso: 'Compromiso', consulta_interna: 'Consulta interna', disputa: 'Disputa', nota: 'Nota', pagada: 'Pagada', abono: 'Abono', anulada: 'Anulada', cedida: 'Cedida', otro: 'Nota' };
-const TH = { factura_emitida: 'Factura emitida', pago: 'Pago', pago_factoring: 'Cesión a factoring', nota_credito: 'Nota de crédito', ajuste: 'Ajuste' };
+const TH = { factura_emitida: 'Factura emitida', pago: 'Pago', cesion: 'Cesión a factoring', pago_factoring: 'Pagada a la casa de factoring', devolucion_factoring: 'Devuelta por la casa', nota_credito: 'Nota de crédito', ajuste: 'Ajuste' };
 const TRAMOS = [['al_dia', 'Al día', 't0'], ['d1_30', '1 a 30', 't1'], ['d31_60', '31 a 60', 't2'], ['d61_90', '61 a 90', 't3'], ['d90', 'Más de 90', 't4']];
 const esAdmin = () => YO && YO.rol === 'admin';
 
@@ -267,11 +267,10 @@ async function vFactura(v, folio, aviso) {
       <div class="card"><h2>Hitos de la factura <span class="muted">(log)</span></h2>
         <div class="scroll"><table><tr><th>Fecha</th><th>Hito</th><th class="n">Monto</th><th>Origen</th></tr>
         ${d.hitos.map(x => `<tr><td>${fecha(x.fecha)}</td><td>${TH[x.tipo] || h(x.tipo)}${x.entidad ? ' · ' + h(x.entidad) : ''}</td><td class="n">${plata(x.monto)}</td><td class="muted">${h(x.fuente)}</td></tr>`).join('')}</table></div>
-        ${esAdmin() && !f.cerrada ? `<details><summary>Registrar un pago, abono, nota de crédito o cesión</summary>
-          <div class="fila"><div><label>Hito</label><select id="h-tipo"><option value="pago">Pago o abono</option><option value="nota_credito">Nota de crédito</option><option value="pago_factoring">Cesión a factoring</option></select></div>
+        ${esAdmin() && !f.cerrada ? `<details><summary>Registrar un pago, abono o nota de crédito</summary>
+          <div class="fila"><div><label>Hito</label><select id="h-tipo"><option value="pago">Pago o abono</option><option value="nota_credito">Nota de crédito</option></select></div>
             <div><label>Fecha</label><input type="date" id="h-fecha" value="${hoyISO()}" max="${hoyISO()}"></div>
             <div><label>Monto</label><input type="number" id="h-monto" value="${f.saldo}" inputmode="numeric"></div></div>
-          <div id="h-ent-w" style="display:none"><label>Factoring</label><input id="h-ent" placeholder="Scty, Vantrust, ACF…"></div>
           <label>Nota (opcional)</label><input id="h-nota" placeholder="N° de cobro Laudus, N° de NC…">
           <button class="p" id="h-ok">Registrar hito</button><div class="muted">El log no se edita: un error se corrige con otro hito.</div><div id="h-msg"></div></details>` : ''}
       </div>
@@ -296,13 +295,12 @@ async function vFactura(v, folio, aviso) {
     }
     const ht = v.querySelector('#h-tipo');
     if (ht) {
-      ht.onchange = () => { v.querySelector('#h-ent-w').style.display = ht.value === 'pago_factoring' ? '' : 'none'; };
       v.querySelector('#h-ok').onclick = async ev => {
         const monto = Number($('#h-monto').value);
         if (!confirm(`Registrar ${TH[ht.value]} por ${plata(monto)} en la FV ${folio}? No se puede borrar.`)) return;
         ev.target.disabled = true;
         try {
-          const r = await rpc('cob_hito', { p_folio: folio, p_tipo: ht.value, p_fecha: $('#h-fecha').value, p_monto: monto, p_entidad: $('#h-ent').value || null, p_nota: $('#h-nota').value || null });
+          const r = await rpc('cob_hito', { p_folio: folio, p_tipo: ht.value, p_fecha: $('#h-fecha').value, p_monto: monto, p_entidad: null, p_nota: $('#h-nota').value || null });
           vFactura(v, folio, `Hito registrado. Saldo: ${plata(r.saldo)}. Esto es el log de Cobros; Laudus se actualiza por la cola central de cobros.`);
         } catch (e) { msg($('#h-msg'), 'err', e.message); ev.target.disabled = false; }
       };
@@ -710,12 +708,41 @@ async function vFactoring(v) {
   try {
     const d = await rpc('cob_factoring'), venc = d.abiertas.filter(x => x.estado === 'vencida sin pago'), vig = d.abiertas.filter(x => x.estado === 'vigente');
     const fila = x => `<div class="item" data-ir="factura/${x.folio}"><div class="dos"><b>${h(x.cliente)}</b><span class="num">${plata(x.monto)}</span></div>
-      <div class="desc">FV ${x.folio} · ${h(x.factoring)} · vence ${fecha(x.vcto)} ${pDias(x.dias)}</div></div>`;
-    v.innerHTML = `<div class="card"><h2>Cedidas vencidas sin pago anotado <span class="pill mal">${venc.length}</span> <span class="muted">${mm(venc.reduce((s, x) => s + x.monto, 0))}</span></h2>
+      <div class="desc">FV ${x.folio} · ${h(x.factoring)} · cedida ${fecha(x.fecha_cesion)} · vence ${fecha(x.vcto)} ${pDias(x.dias)}</div>
+      ${d.puede_confirmar ? `<button class="s" data-pagada="${x.id}" data-que="FV ${x.folio}, ${plata(x.monto)}">La casa confirmó el pago</button>` : ''}</div>`;
+    v.innerHTML = `${esAdmin() ? `<div class="card"><h2>Anotar una cesión</h2>
+        <div class="fila"><div><label>Casa</label><select id="ce-casa"><option value="">Elige…</option>${d.casas.map(c => `<option value="${h(c.clave)}">${h(c.nombre)}</option>`).join('')}</select></div>
+          <div><label>Fecha de la cesión</label><input type="date" id="ce-fecha" value="${hoyISO()}" max="${hoyISO()}"></div>
+          <div><label>Buscar factura</label><input id="ce-q" placeholder="N° o cliente"></div></div>
+        <div id="ce-lista" style="max-height:260px;overflow:auto"></div>
+        <button class="p" id="ce-ok" disabled>Anotar cesión</button><div id="ce-msg"></div></div>` : ''}
+      <div id="ca-msg"></div><div class="card"><h2>Cedidas vencidas sin pago anotado <span class="pill mal">${venc.length}</span> <span class="muted">${mm(venc.reduce((s, x) => s + x.monto, 0))}</span></h2>
         <div class="muted">El cliente debía pagarle al factoring y no hay pago registrado. Si no paga, el factoring puede devolverla. Últimos 2 años.</div>${venc.map(fila).join('') || '<div class="muted">Ninguna.</div>'}</div>
       <div class="card"><h2>Cedidas por vencer <span class="pill">${vig.length}</span></h2>${vig.map(fila).join('') || '<div class="muted">Ninguna.</div>'}</div>
       <div class="card"><h2>Por factoring, últimos 12 meses</h2><div class="scroll"><table><tr><th>Factoring</th><th class="n">Facturas</th><th class="n">Monto</th><th class="n">Vencidas</th><th class="n">Atraso prom. del cliente</th></tr>
         ${d.por_factoring.map(x => `<tr><td>${h(x.factoring)}</td><td class="n">${x.n}</td><td class="n">${mm(x.monto)}</td><td class="n">${x.vencidas || ''}</td><td class="n">${x.atraso_prom == null ? '—' : x.atraso_prom + ' d'}</td></tr>`).join('')}</table></div></div>`;
+    v.querySelectorAll('[data-pagada]').forEach(b => b.onclick = async ev => {
+      ev.stopPropagation();
+      if (!confirm(`¿Confirmas que a la casa ya le pagaron la ${b.dataset.que}? Queda cerrada con tu confirmación y no se puede borrar.`)) return;
+      b.disabled = true;
+      try { await rpc('cob_cesion', { p: { accion: 'pagada', ids: [Number(b.dataset.pagada)] } }); vFactoring(v); } catch (e) { msg($('#ca-msg'), 'err', e.message); b.disabled = false; }
+    });
+    if (esAdmin()) {
+      const sel = new Set(), ok = $('#ce-ok'), monto = () => d.por_ceder.filter(x => sel.has(x.folio)).reduce((s, x) => s + x.saldo, 0);
+      const boton = () => { ok.disabled = !sel.size || !$('#ce-casa').value; ok.textContent = sel.size ? `Anotar cesión de ${sel.size} factura${sel.size > 1 ? 's' : ''} por ${plata(monto())}` : 'Anotar cesión'; };
+      const lista = () => {
+        const q = $('#ce-q').value.trim().toLowerCase(), l = d.por_ceder.filter(x => sel.has(x.folio) || !q || String(x.folio).includes(q) || (x.cliente || '').toLowerCase().includes(q));
+        $('#ce-lista').innerHTML = l.map(x => `<label style="display:flex;gap:8px;align-items:center;margin:4px 0"><input type="checkbox" style="width:auto" data-f="${x.folio}"${sel.has(x.folio) ? ' checked' : ''}><span style="flex:1">FV ${x.folio} · ${h(x.cliente)}</span><span class="num">${plata(x.saldo)}</span></label>`).join('') || '<div class="muted">Ninguna.</div>';
+      };
+      $('#ce-lista').onchange = e => { const f = Number(e.target.dataset.f); e.target.checked ? sel.add(f) : sel.delete(f); boton(); };
+      $('#ce-q').oninput = lista; $('#ce-casa').onchange = boton; lista();
+      ok.onclick = async () => {
+        const casa = $('#ce-casa').selectedOptions[0].textContent;
+        if (!confirm(`Anotar la cesión de ${[...sel].map(f => 'FV ' + f).join(', ')} a ${casa}, por ${plata(monto())}? No se puede borrar.`)) return;
+        ok.disabled = true;
+        try { await rpc('cob_cesion', { p: { accion: 'ceder', casa: $('#ce-casa').value, fecha: $('#ce-fecha').value, folios: [...sel] } }); vFactoring(v); } catch (e) { msg($('#ce-msg'), 'err', e.message); ok.disabled = false; }
+      };
+    }
   } catch (e) { falla(v, e); }
 }
 
