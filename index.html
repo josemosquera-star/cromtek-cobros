@@ -338,6 +338,7 @@ async function vCliente(v, rut, aviso) {
     const c = await rpc('cob_cliente', { p_rut: rut }), d = c.detalle || {};
     const col = { A: '#1b7f4b', B: '#1f5a85', C: '#a86400', D: '#b3261e', N: '#8a949e' }[c.segmento];
     const comp = [['Puntualidad', d.puntualidad, 40], ['Paga a tiempo', d.a_tiempo, 15], ['Esfuerzo de cobranza', d.esfuerzo, 15], ['Deuda viva', d.deuda, 20], ['Hechos graves', d.graves, 10]];
+    const fichasB = ((c.laudus || {}).fichas || []).filter(f => f.bloqueada), sedeB = ((c.bloqueos_hist.find(b => b.tipo !== 'nota') || {}).sede) || '';
     const maxA = Math.max(30, ...c.anios.map(a => a.atraso || 0));
     v.innerHTML = `<button class="volver" data-ir="clientes">‹ Clientes</button>
       ${aviso ? `<div class="msg ok">${h(aviso)}</div>` : ''}
@@ -365,15 +366,25 @@ async function vCliente(v, rut, aviso) {
       <div class="card"><h2>Contactos</h2>${c.contactos.map(k => `<div class="item" style="cursor:default"><a href="mailto:${h(k.email)}">${h(k.email)}</a>${k.rol ? `<span class="pill">${h(k.rol)}</span>` : ''}<div class="muted">${[k.sede, k.ultima ? 'última factura ' + fecha(k.ultima) : ''].filter(Boolean).map(h).join(' · ')}</div></div>`).join('') || '<div class="muted">Sin contactos.</div>'}</div>
       <div class="card"><h2>Bloqueo</h2>
         ${c.bloqueos_hist.map(b => `<div class="gest ${b.tipo === 'desbloqueo' ? 'pagada' : 'disputa'}"><b>${fecha(b.fecha)}</b> · ${h(b.tipo)}${b.nivel ? ' nivel ' + b.nivel : ''}${b.sede ? ' · sede ' + h(b.sede) : ''} <span class="muted">${h(b.usuario)}</span><div>${[b.motivo, b.detalle].filter(Boolean).map(h).join(' · ')}</div></div>`).join('') || '<div class="muted">Sin bloqueos registrados aquí.</div>'}
-        ${esAdmin() ? `<details><summary>${c.bloqueo ? 'Cambiar nivel o desbloquear' : 'Bloquear este cliente'}</summary>
+        ${c.bloqueo ? `<div id="t-form" style="margin-top:10px"><b>Desbloquear por un rato</b><div class="muted">Para hacer un documento. Sigue registrado como bloqueado y, cuando marques «Terminé» en Bloqueos, se pide bloquearlo de nuevo.</div>
+          <label>Para</label><select id="t-para"><option value="nota_venta">Hacer nota de venta</option><option value="facturar">Facturar</option><option value="despachar">Despachar</option></select>
+          <label>Documento (obligatorio para facturar o despachar)</label><input id="t-doc" placeholder="Ej. COT 881 / NV 13540" autocomplete="off">
+          ${fichasB.length > 1 ? `<label>Ficha de Laudus</label><select id="t-ficha">${fichasB.map(f => `<option value="${f.ficha}">${f.ficha} · ${h(f.nombre)}</option>`).join('')}</select>` : ''}
+          <div class="fila" style="margin-top:8px"><button class="s ok" id="t-ok">Pedir desbloqueo temporal</button></div><div id="t-msg"></div></div>` : ''}
+        ${esAdmin() ? `<details style="margin-top:10px"><summary>${c.bloqueo ? 'Cambiar nivel o quitar el bloqueo para siempre' : 'Bloquear este cliente'}</summary>
           <label>Nivel</label><select id="b-niv"><option value="1">Nivel 1 · Revisar caso a caso</option><option value="3">Nivel 3 · Solo pago contado</option><option value="4">Nivel 4 · Deuda vigente / incobrable</option></select>
           ${c.sedes.length ? `<label>Aplica a</label><select id="b-sede"><option value="">Todo el RUT</option>${c.sedes.map(s => `<option value="${h(s.sede)}">Solo ${h(s.nombre)}</option>`).join('')}</select>` : ''}
           <label>Motivo</label><input id="b-mot" placeholder="Ej.: 3 reiteros sin respuesta, FV 10286 vencida 300 días">
-          <div class="fila"><button class="s mal" id="b-ok">Bloquear / cambiar nivel</button>${c.bloqueo ? '<button class="s" id="b-des">Desbloquear</button>' : ''}</div><div id="b-msg"></div></details>` : ''}</div>`;
+          <div class="fila"><button class="s mal" id="b-ok">Bloquear / cambiar nivel</button>${c.bloqueo ? '<button class="s" id="b-des">Quitar el bloqueo para siempre</button>' : ''}</div><div id="b-msg"></div></details>` : ''}</div>`;
     const sede = () => v.querySelector('#b-sede')?.value || '';
-    const accion = async (fn, args, ev) => { ev.target.disabled = true; try { const r = await rpc(fn, args); vCliente(v, rut, 'Listo. ' + (r.laudus || '')); } catch (e) { msg($('#b-msg'), 'err', e.message); ev.target.disabled = false; } };
+    const accion = async (fn, args, ev) => { ev.target.disabled = true; try { const r = await rpc(fn, args); vCliente(v, rut, 'Listo. En unos 3 minutos aparece el pedido en cromtek-laudus para aprobarlo.'); } catch (e) { msg($('#b-msg'), 'err', e.message); ev.target.disabled = false; } };
+    if (v.querySelector('#t-ok')) v.querySelector('#t-ok').onclick = async ev => { ev.target.disabled = true;
+      try { if (!fichasB.length) throw new Error('En la última lectura este cliente no está bloqueado en Laudus: no hace falta desbloquearlo.');
+        await rpc('cob_desbloqueo_pedir', { p_rut: rut, p_sede: sedeB, p_para: $('#t-para').value, p_documento: $('#t-doc').value, p_ficha: Number(v.querySelector('#t-ficha')?.value || fichasB[0].ficha), p_nota: null });
+        vCliente(v, rut, 'Pedido enviado. En un momento aparece en cromtek-laudus para aprobarlo. Cuando termines, marca «Terminé» en la pestaña Bloqueos.');
+      } catch (e) { msg($('#t-msg'), 'err', e.message); ev.target.disabled = false; } };
     if (v.querySelector('#b-ok')) v.querySelector('#b-ok').onclick = ev => accion('cob_bloquear', { p_rut: rut, p_nivel: Number($('#b-niv').value), p_motivo: $('#b-mot').value, p_sede: sede() }, ev);
-    if (v.querySelector('#b-des')) v.querySelector('#b-des').onclick = ev => accion('cob_desbloquear', { p_rut: rut, p_motivo: $('#b-mot').value, p_sede: sede() }, ev);
+    if (v.querySelector('#b-des')) v.querySelector('#b-des').onclick = ev => confirm('Esto quita el bloqueo para siempre. Si es solo para hacer un documento, usa «Desbloquear por un rato». ¿Quitarlo?') && accion('cob_desbloquear', { p_rut: rut, p_motivo: $('#b-mot').value, p_sede: sede() }, ev);
   } catch (e) { falla(v, e); }
 }
 
