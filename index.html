@@ -486,15 +486,19 @@ async function vPool(v, aviso) {
   try {
     const d = await rpc('cob_pool'), suma = l => plata(l.reduce((s, x) => s + Number(x.monto), 0)), hace = n => n === 0 ? 'hoy' : n === 1 ? 'hace 1 día' : `hace ${n} días`;
     const vivos = d.anticipos.filter(x => x.vivo), usados = d.anticipos.filter(x => !x.vivo), saldo = l => plata(l.reduce((s, x) => s + Number(x.saldo), 0));
-    const resolver = x => !d.resuelve ? '' : `${x.asiento ? '' : `${x.facturas.length ? `<div class="muted" style="margin-top:6px">${x.rut ? 'Lo que debe:' : 'Facturas con ese saldo exacto:'}</div>` : ''}
-        ${x.facturas.map(f => `<label style="display:flex;gap:8px;align-items:center;margin:4px 0;font-size:14px;color:inherit"><input type="checkbox" data-f="${f.folio}" style="width:20px;height:20px;flex:none"><span>FV ${f.folio} · ${h(f.cliente)} · saldo ${plata(f.saldo)} · vence ${fecha(f.vence)}</span></label>`).join('')}
+    // se marca solo una factura de monto exacto con más evidencia que cualquier otra; si una nota de venta también da el monto exacto, no se marca nada
+    const marca = x => { const [a, b] = x.facturas; return a && a.exacto && !(b && b.exacto && b.puntos >= a.puntos) && !x.nvs.some(n => n.exacta) ? a.folio : null; };
+    const nvProp = x => { const e = x.nvs.filter(n => n.exacta); return e.length === 1 ? e[0].nv : x.nvs.length === 1 && x.facturas.length === 0 ? x.nvs[0].nv : ''; };
+    const porque = f => [f.exacto && 'monto exacto', f.suya && 'es quien paga', f.antes && 'ya pagó por este cliente', f.nombre && 'el nombre del banco calza'].filter(Boolean).join(' · ');
+    const resolver = x => !d.resuelve ? '' : `${x.asiento ? '' : `${x.facturas.length ? `<div class="muted" style="margin-top:6px">${marca(x) ? 'Propuesta marcada. Revísala antes de confirmar.' : 'Posibles facturas:'}</div>` : ''}
+        ${x.facturas.map(f => `<label style="display:flex;gap:8px;align-items:center;margin:4px 0;font-size:14px;color:inherit"><input type="checkbox" data-f="${f.folio}" style="width:20px;height:20px;flex:none"${marca(x) === f.folio ? ' checked' : ''}><span>FV ${f.folio} · ${h(f.cliente)} · saldo ${plata(f.saldo)} · vence ${fecha(f.vence)}<br><span class="muted">${porque(f)}</span></span></label>`).join('')}
         <div class="fila" style="margin-top:6px"><input data-otras placeholder="${x.facturas.length ? 'Otras facturas' : 'N° de factura (ej. 11890, 11894)'}" inputmode="numeric" autocomplete="off"><button class="s" data-a="facturas">Es de estas facturas</button></div>
-        <div class="fila" style="margin-top:6px"><input data-nv placeholder="N° de nota de venta" inputmode="numeric" autocomplete="off" value="${x.nvs.length === 1 ? x.nvs[0].nv : ''}"><button class="s" data-a="anticipo">Es un anticipo</button></div>
-        ${x.nvs.length > 1 ? `<div class="muted">Notas de venta abiertas: ${x.nvs.slice(0, 8).map(n => n.nv).join(', ')}${x.nvs.length > 8 ? '…' : ''}</div>` : ''}`}
+        <div class="fila" style="margin-top:6px"><input data-nv placeholder="N° de nota de venta" inputmode="numeric" autocomplete="off" value="${nvProp(x)}"><button class="s" data-a="anticipo">Es un anticipo</button></div>
+        ${x.nvs.length ? `<div class="muted">Notas de venta posibles: ${x.nvs.slice(0, 6).map(n => `${n.nv}, ${h(n.cliente)}${n.exacta ? ' (monto exacto)' : ''}`).join('; ')}${x.nvs.length > 6 ? '…' : ''}</div>` : ''}`}
         <button class="s mal" data-a="no es cobranza" style="margin-top:6px">No es cobranza</button><div data-msg></div>`;
     const fila = x => `<div class="item" style="cursor:default" data-id="${h(x.id)}"><div class="dos"><b>${h(x.quien || x.glosa)}</b><span class="num">${plata(x.monto)}</span></div>
       <div class="desc">${fecha(x.fecha)}, ${hace(x.dias)} · ${h(x.banco)}${x.quien ? ' · ' + h(x.glosa) : ''}</div>
-      <div class="desc"><b>${h(x.motivo[0].toUpperCase() + x.motivo.slice(1))}</b>${x.por_que ? ': ' + h(x.por_que) : ''}${x.asiento ? ` (asiento ${h(x.asiento)}). Si ese asiento es este mismo ingreso, no hay nada que cobrar.` : ''}${x.casa ? '. Anota la cesión en Factoring y sale solo.' : ''}</div>${resolver(x)}</div>`;
+      <div class="desc"><b>${h(x.motivo[0].toUpperCase() + x.motivo.slice(1))}</b>${x.por_que ? ': ' + h(x.por_que) : ''}${x.asiento ? ` (asiento ${h(x.asiento)}). Si ese asiento es este mismo ingreso, no hay nada que cobrar.` : ''}${x.casa ? '. Anota la cesión en Factoring y sale solo.' : ''}</div>${x.antes_pago_por ? `<div class="desc">Antes pagó por: ${x.antes_pago_por.map(h).join(', ')}</div>` : ''}${resolver(x)}</div>`;
     const que = x => x.como === 'facturas' ? 'FV ' + x.folios.join(', ') : x.como === 'anticipo' ? 'anticipo de la NV ' + x.nv : 'no es cobranza: ' + x.motivo;
     const ant = x => `<div class="item" style="cursor:default"><div class="dos"><b>${h(x.cliente || x.rut)}</b><span class="num">${plata(x.saldo)}</span></div>
       <div class="desc">${x.nv ? 'NV ' + x.nv : h(x.motivo.split(' · ')[0])} · ${fecha(x.fecha)}, ${hace(x.dias)}${x.cobro ? ' · cobro ' + h(x.cobro) : ' · todavía no está en Laudus'}${Number(x.saldo) < Number(x.monto) ? ` · de ${plata(x.monto)}` : ''}</div>
@@ -794,9 +798,8 @@ const RG = {
   'ajuste': ['Diferencias que se cierran con un ajuste', 'Si el cliente paga con una diferencia de hasta este monto, se cierra igual.', { monto: 'Hasta cuánto ($)' }],
   'desde': ['Desde cuándo cuenta un abono sin identificar', 'Los abonos anteriores a esta fecha no te van a preguntar nada.', { fecha: 'Fecha' }],
   'cuadrar desde': ['Desde cuándo se cuadra la sábana con Laudus', 'Las facturas emitidas antes de esta fecha quedan como están.', { fecha: 'Fecha' }],
-  'sin RUT': ['Cuando el banco no dice quién paga', 'Si el monto es igual al saldo de una sola factura pendiente, es de esa factura, siempre que sea mayor que este monto.', { monto: 'Mayor que ($)' }],
-  'paga por': ['Quién paga por quién', 'Cuando paga el primero, la plata es para las facturas del segundo.', { rut: 'RUT del que paga', rut_cliente: 'RUT del cliente' }],
-  'casa de factoring': ['Casas de factoring', 'Lo que entra de una casa no es cobranza: es la cesión.', { nombre: 'Nombre', rut: 'RUT', glosa: 'Texto en el banco' }],
+  'paga por': ['Historia: quién ha pagado por quién', 'No es una regla y no hay nada que aceptar. En el Pool sirve para sugerir dónde buscar.', { rut: 'RUT del que paga', rut_cliente: 'RUT del cliente' }],
+  'casa de factoring': ['Casas de factoring', 'Para reconocer su plata en el banco. Lo que entra de una casa no es cobranza: es la cesión, que ya se lleva factura por factura.', { nombre: 'Nombre', rut: 'RUT', glosa: 'Texto en el banco' }],
   'no es cobranza': ['Plata que no es cobranza', 'Lo que entra de este RUT, o con este texto en el banco, no se cobra.', { rut: 'RUT', glosa: 'o texto en el banco' }],
 };
 const rutF = x => x ? x.slice(0, -1).replace(/\B(?=(\d{3})+$)/g, '.') + '-' + x.slice(-1) : '';
@@ -808,7 +811,6 @@ async function vReglas(v, aviso) {
       'ajuste': () => `${h(x.lado === 'paga de menos' ? 'Paga de menos' : 'Paga de más')}: hasta ${plata(x.monto)}`,
       'desde': () => fecha(x.fecha),
       'cuadrar desde': () => fecha(x.fecha),
-      'sin RUT': () => `Montos sobre ${plata(x.monto)}`,
       'paga por': () => `${h(x.quien || rutF(x.rut))} → ${h(x.cliente || rutF(x.rut_cliente))}`,
       'casa de factoring': () => h(x.nombre),
       'no es cobranza': () => x.glosa ? `${x.nombre ? h(x.nombre) + ' · ' : ''}texto «${h(x.glosa)}»` : h(x.quien || rutF(x.rut)),
@@ -818,14 +820,14 @@ async function vReglas(v, aviso) {
     const evid = x => x.veces === undefined ? '' : `<div class="desc"><b>${x.veces ? `${x.veces} ${x.veces === 1 ? 'abono' : 'abonos'} · ${plata(x.plata)} · último ${fecha(x.ultima)}` : `Sin abonos desde el ${fecha(d.desde)}`}</b></div>`
       + (x.otros ? `<div class="desc">También paga por ${h(x.otros)}</div>` : '');
     const campos = (c, x = {}) => Object.entries(RG[c][2]).map(([k, t]) => `<div><label>${t}</label><input name="${k}" ${k === 'fecha' ? 'type="date"' : k === 'monto' ? 'type="number" inputmode="numeric"' : ''} value="${h(k.startsWith('rut') ? rutF(x[k]) : x[k] ?? '')}"></div>`).join('') + `<div><label>Por qué</label><input name="motivo" value="${h(x.motivo || '')}"></div>`;
-    const n = d.filas.filter(x => x.estado === 'propuesta').length;
+    const hist = c => c === 'paga por', n = d.filas.filter(x => x.estado === 'propuesta' && RG[x.clase] && !hist(x.clase)).length;
     v.innerHTML = `<div class="card"><h2>Reglas <span class="pill ${n ? 'amb' : 'ok'}">${n} por decidir</span></h2>
         <div class="muted">${d.edita ? 'Una regla vale solo cuando la aceptas. «Borrar» la descarta.' : 'Solo Jose puede aceptar, cambiar o borrar.'}</div><div id="rg-msg"></div></div>`
-      + Object.entries(RG).map(([c, [t, ayuda]]) => { const l = d.filas.filter(x => x.clase === c), p = l.filter(x => x.estado === 'propuesta');
+      + Object.entries(RG).map(([c, [t, ayuda]]) => { const l = d.filas.filter(x => x.clase === c), p = hist(c) ? [] : l.filter(x => x.estado === 'propuesta');
         return `<div class="card" data-clase="${c}"><h2>${t} <span class="pill">${l.length}</span></h2><div class="muted">${ayuda}</div>
-          ${l.map(x => `<div class="item" style="cursor:default" data-id="${x.id}"><div class="dos"><b>${que(x)}</b><span class="pill ${x.estado === 'vigente' ? 'ok' : 'amb'}">${x.estado === 'vigente' ? 'Vigente' : 'Por decidir'}</span></div>
-            ${evid(x)}<div class="desc">${det(x)}</div>${d.edita ? `<div class="seg">${x.estado === 'propuesta' ? '<button class="ok" data-a="aceptar">Aceptar</button>' : ''}<button data-a="cambiar">Cambiar</button><button data-a="borrar">Borrar</button></div><div class="ed"></div>` : ''}</div>`).join('') || '<div class="muted">Ninguna.</div>'}
-          ${d.edita ? `<div class="seg">${p.length > 1 ? `<button data-a="todas">Aceptar las ${p.length} por decidir</button>` : ''}${['ajuste', 'desde', 'cuadrar desde', 'sin RUT'].includes(c) ? '' : '<button data-a="nueva">Agregar otra</button>'}</div><div class="ed nueva"></div>` : ''}</div>`; }).join('');
+          ${l.map(x => `<div class="item" style="cursor:default" data-id="${x.id}"><div class="dos"><b>${que(x)}</b>${hist(c) ? '' : `<span class="pill ${x.estado === 'vigente' ? 'ok' : 'amb'}">${x.estado === 'vigente' ? 'Vigente' : 'Por decidir'}</span>`}</div>
+            ${evid(x)}<div class="desc">${det(x)}</div>${d.edita ? `<div class="seg">${x.estado === 'propuesta' && !hist(c) ? '<button class="ok" data-a="aceptar">Aceptar</button>' : ''}<button data-a="cambiar">Cambiar</button><button data-a="borrar">Borrar</button></div><div class="ed"></div>` : ''}</div>`).join('') || '<div class="muted">Ninguna.</div>'}
+          ${d.edita ? `<div class="seg">${p.length > 1 ? `<button data-a="todas">Aceptar las ${p.length} por decidir</button>` : ''}${['ajuste', 'desde', 'cuadrar desde'].includes(c) ? '' : '<button data-a="nueva">Agregar otra</button>'}</div><div class="ed nueva"></div>` : ''}</div>`; }).join('');
     const pedir = async (lista, b) => { b.disabled = true; try { for (const p of lista) await rpc('cob_reglas', { p }); vReglas(v, lista.length > 1 ? `Guardado: ${lista.length} reglas.` : 'Guardado.'); } catch (e) { msg($('#rg-msg'), 'err', 'No se guardó: ' + e.message); b.disabled = false; scrollTo(0, 0); } };
     if (aviso) msg($('#rg-msg'), 'ok', aviso);
     v.querySelectorAll('[data-clase]').forEach(card => card.onclick = e => {
