@@ -770,7 +770,10 @@ async function vReglas(v, aviso) {
       'casa de factoring': () => h(x.nombre),
       'no es cobranza': () => x.glosa ? `Texto «${h(x.glosa)}»` : h(x.quien || rutF(x.rut)),
     })[x.clase]();
-    const det = x => [x.clase === 'paga por' ? `${rutF(x.rut)} → ${rutF(x.rut_cliente)}` : rutF(x.rut), x.clase === 'casa de factoring' && x.glosa ? `texto «${x.glosa}»` : '', x.cuenta ? `cuenta ${x.cuenta}` : '', x.motivo].filter(Boolean).map(h).join(' · ');
+    const det = x => [x.clase === 'paga por' ? `${rutF(x.rut)} → ${rutF(x.rut_cliente)}` : rutF(x.rut), x.clase === 'casa de factoring' && x.glosa ? `texto «${x.glosa}»` : '', x.cuenta ? `cuenta ${x.cuenta}` : '', x.veces && /^(abonos|Estudio)/.test(x.motivo) ? '' : x.motivo].filter(Boolean).map(h).join(' · ');
+    // la evidencia de la fila, en una línea: cuántas veces, cuánta plata y la última fecha
+    const evid = x => x.veces === undefined ? '' : `<div class="desc"><b>${x.veces ? `${x.veces} ${x.veces === 1 ? 'abono' : 'abonos'} · ${plata(x.plata)} · último ${fecha(x.ultima)}` : `Sin abonos desde el ${fecha(d.desde)}`}</b></div>`
+      + (x.otros ? `<div class="desc">También paga por ${h(x.otros)}</div>` : '');
     const campos = (c, x = {}) => Object.entries(RG[c][2]).map(([k, t]) => `<div><label>${t}</label><input name="${k}" ${k === 'fecha' ? 'type="date"' : k === 'monto' ? 'type="number" inputmode="numeric"' : ''} value="${h(k.startsWith('rut') ? rutF(x[k]) : x[k] ?? '')}"></div>`).join('') + `<div><label>Por qué</label><input name="motivo" value="${h(x.motivo || '')}"></div>`;
     const n = d.filas.filter(x => x.estado === 'propuesta').length;
     v.innerHTML = `<div class="card"><h2>Reglas <span class="pill ${n ? 'amb' : 'ok'}">${n} por decidir</span></h2>
@@ -778,7 +781,7 @@ async function vReglas(v, aviso) {
       + Object.entries(RG).map(([c, [t, ayuda]]) => { const l = d.filas.filter(x => x.clase === c), p = l.filter(x => x.estado === 'propuesta');
         return `<div class="card" data-clase="${c}"><h2>${t} <span class="pill">${l.length}</span></h2><div class="muted">${ayuda}</div>
           ${l.map(x => `<div class="item" style="cursor:default" data-id="${x.id}"><div class="dos"><b>${que(x)}</b><span class="pill ${x.estado === 'vigente' ? 'ok' : 'amb'}">${x.estado === 'vigente' ? 'Vigente' : 'Por decidir'}</span></div>
-            <div class="desc">${det(x)}</div>${d.edita ? `<div class="seg">${x.estado === 'propuesta' ? '<button class="ok" data-a="aceptar">Aceptar</button>' : ''}<button data-a="cambiar">Cambiar</button><button data-a="borrar">Borrar</button></div><div class="ed"></div>` : ''}</div>`).join('') || '<div class="muted">Ninguna.</div>'}
+            ${evid(x)}<div class="desc">${det(x)}</div>${d.edita ? `<div class="seg">${x.estado === 'propuesta' ? '<button class="ok" data-a="aceptar">Aceptar</button>' : ''}<button data-a="cambiar">Cambiar</button><button data-a="borrar">Borrar</button></div><div class="ed"></div>` : ''}</div>`).join('') || '<div class="muted">Ninguna.</div>'}
           ${d.edita ? `<div class="seg">${p.length > 1 ? `<button data-a="todas">Aceptar las ${p.length} por decidir</button>` : ''}${['ajuste', 'desde', 'cuadrar desde', 'sin RUT'].includes(c) ? '' : '<button data-a="nueva">Agregar otra</button>'}</div><div class="ed nueva"></div>` : ''}</div>`; }).join('');
     const pedir = async (lista, b) => { b.disabled = true; try { for (const p of lista) await rpc('cob_reglas', { p }); vReglas(v, lista.length > 1 ? `Guardado: ${lista.length} reglas.` : 'Guardado.'); } catch (e) { msg($('#rg-msg'), 'err', 'No se guardó: ' + e.message); b.disabled = false; scrollTo(0, 0); } };
     if (aviso) msg($('#rg-msg'), 'ok', aviso);
