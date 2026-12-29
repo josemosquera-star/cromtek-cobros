@@ -750,19 +750,21 @@ async function vFactoring(v) {
 const RG = {
   'ajuste': ['Diferencias que se cierran con un ajuste', 'Si el cliente paga con una diferencia de hasta este monto, se cierra igual.', { monto: 'Hasta cuánto ($)' }],
   'desde': ['Desde cuándo cuenta un abono sin identificar', 'Los abonos anteriores a esta fecha no te van a preguntar nada.', { fecha: 'Fecha' }],
+  'cuadrar desde': ['Desde cuándo se cuadra la sábana con Laudus', 'Las facturas emitidas antes de esta fecha quedan como están.', { fecha: 'Fecha' }],
   'sin RUT': ['Cuando el banco no dice quién paga', 'Si el monto es igual al saldo de una sola factura pendiente, es de esa factura, siempre que sea mayor que este monto.', { monto: 'Mayor que ($)' }],
   'paga por': ['Quién paga por quién', 'Cuando paga el primero, la plata es para las facturas del segundo.', { rut: 'RUT del que paga', rut_cliente: 'RUT del cliente' }],
   'casa de factoring': ['Casas de factoring', 'Lo que entra de una casa no es cobranza: es la cesión.', { nombre: 'Nombre', rut: 'RUT', glosa: 'Texto en el banco' }],
   'no es cobranza': ['Plata que no es cobranza', 'Lo que entra de este RUT, o con este texto en el banco, no se cobra.', { rut: 'RUT', glosa: 'o texto en el banco' }],
 };
 const rutF = x => x ? x.slice(0, -1).replace(/\B(?=(\d{3})+$)/g, '.') + '-' + x.slice(-1) : '';
-async function vReglas(v) {
+async function vReglas(v, aviso) {
   cargando(v);
   try {
     const d = await rpc('cob_reglas');
     const que = x => ({
       'ajuste': () => `${h(x.lado === 'paga de menos' ? 'Paga de menos' : 'Paga de más')}: hasta ${plata(x.monto)}`,
       'desde': () => fecha(x.fecha),
+      'cuadrar desde': () => fecha(x.fecha),
       'sin RUT': () => `Montos sobre ${plata(x.monto)}`,
       'paga por': () => `${h(x.quien || rutF(x.rut))} → ${h(x.cliente || rutF(x.rut_cliente))}`,
       'casa de factoring': () => h(x.nombre),
@@ -772,13 +774,14 @@ async function vReglas(v) {
     const campos = (c, x = {}) => Object.entries(RG[c][2]).map(([k, t]) => `<div><label>${t}</label><input name="${k}" ${k === 'fecha' ? 'type="date"' : k === 'monto' ? 'type="number" inputmode="numeric"' : ''} value="${h(k.startsWith('rut') ? rutF(x[k]) : x[k] ?? '')}"></div>`).join('') + `<div><label>Por qué</label><input name="motivo" value="${h(x.motivo || '')}"></div>`;
     const n = d.filas.filter(x => x.estado === 'propuesta').length;
     v.innerHTML = `<div class="card"><h2>Reglas <span class="pill ${n ? 'amb' : 'ok'}">${n} por decidir</span></h2>
-        <div class="muted">${d.edita ? 'Una regla empieza a valer cuando la aceptas. «Borrar» la descarta.' : 'Solo Jose puede aceptar, cambiar o borrar.'} Valen desde que se encienda la conciliación, menos «Cuando el banco no dice quién paga», que vale apenas la aceptas.</div><div id="rg-msg"></div></div>`
+        <div class="muted">${d.edita ? 'Una regla vale solo cuando la aceptas. «Borrar» la descarta.' : 'Solo Jose puede aceptar, cambiar o borrar.'}</div><div id="rg-msg"></div></div>`
       + Object.entries(RG).map(([c, [t, ayuda]]) => { const l = d.filas.filter(x => x.clase === c), p = l.filter(x => x.estado === 'propuesta');
         return `<div class="card" data-clase="${c}"><h2>${t} <span class="pill">${l.length}</span></h2><div class="muted">${ayuda}</div>
           ${l.map(x => `<div class="item" style="cursor:default" data-id="${x.id}"><div class="dos"><b>${que(x)}</b><span class="pill ${x.estado === 'vigente' ? 'ok' : 'amb'}">${x.estado === 'vigente' ? 'Vigente' : 'Por decidir'}</span></div>
             <div class="desc">${det(x)}</div>${d.edita ? `<div class="seg">${x.estado === 'propuesta' ? '<button class="ok" data-a="aceptar">Aceptar</button>' : ''}<button data-a="cambiar">Cambiar</button><button data-a="borrar">Borrar</button></div><div class="ed"></div>` : ''}</div>`).join('') || '<div class="muted">Ninguna.</div>'}
-          ${d.edita ? `<div class="seg">${p.length > 1 ? `<button data-a="todas">Aceptar las ${p.length} por decidir</button>` : ''}${['ajuste', 'desde', 'sin RUT'].includes(c) ? '' : '<button data-a="nueva">Agregar otra</button>'}</div><div class="ed nueva"></div>` : ''}</div>`; }).join('');
-    const pedir = async (lista, b) => { b.disabled = true; try { for (const p of lista) await rpc('cob_reglas', { p }); vReglas(v); } catch (e) { msg($('#rg-msg'), 'err', e.message); b.disabled = false; scrollTo(0, 0); } };
+          ${d.edita ? `<div class="seg">${p.length > 1 ? `<button data-a="todas">Aceptar las ${p.length} por decidir</button>` : ''}${['ajuste', 'desde', 'cuadrar desde', 'sin RUT'].includes(c) ? '' : '<button data-a="nueva">Agregar otra</button>'}</div><div class="ed nueva"></div>` : ''}</div>`; }).join('');
+    const pedir = async (lista, b) => { b.disabled = true; try { for (const p of lista) await rpc('cob_reglas', { p }); vReglas(v, lista.length > 1 ? `Guardado: ${lista.length} reglas.` : 'Guardado.'); } catch (e) { msg($('#rg-msg'), 'err', 'No se guardó: ' + e.message); b.disabled = false; scrollTo(0, 0); } };
+    if (aviso) msg($('#rg-msg'), 'ok', aviso);
     v.querySelectorAll('[data-clase]').forEach(card => card.onclick = e => {
       const b = e.target.closest('button'); if (!b) return;
       const c = card.dataset.clase, it = b.closest('[data-id]'), x = it && d.filas.find(y => y.id === Number(it.dataset.id)), a = b.dataset.a;
@@ -790,6 +793,24 @@ async function vReglas(v) {
     });
   } catch (e) { falla(v, e); }
 }
+
+/* ---- La página abierta puede ser una versión vieja: al volver a ella o cambiar de pestaña, avisa ---- */
+let VERSION = null, revisada = 0;
+async function revisarVersion() {
+  if (Date.now() - revisada < 60e3) return;
+  revisada = Date.now();
+  try {
+    const t = await (await fetch(location.pathname, { cache: 'no-store' })).text();
+    if (VERSION === null) {      // la primera vez compara lo abierto con lo publicado
+      const mio = [...document.scripts].at(-1).textContent;
+      VERSION = t.includes(mio) ? t : '';
+    }
+    if (t !== VERSION && !$('#nueva')) document.body.insertAdjacentHTML('afterbegin', '<div id="nueva" class="msg amb" style="margin:0;border-radius:0;text-align:center">Hay una versión nueva de esta página. <button class="s" onclick="location.reload()">Actualizar</button></div>');
+  } catch (e) { /* sin red: se revisa la próxima vez */ }
+}
+addEventListener('visibilitychange', () => { if (!document.hidden) revisarVersion(); });
+addEventListener('hashchange', revisarVersion);
+addEventListener('load', revisarVersion);
 
 /* =================== ARRANQUE =================== */
 async function arrancar() {
