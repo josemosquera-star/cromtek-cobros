@@ -126,7 +126,7 @@ const esAdmin = () => YO && YO.rol === 'admin';
 /* =================== NAVEGACIÓN =================== */
 const VISTAS = {
   hoy: { t: 'Hoy', f: vHoy }, cobranza: { t: 'Cobranza', f: vCobranza }, clientes: { t: 'Clientes', f: vClientes },
-  abonos: { t: 'Abonos', f: vAbonos }, historial: { t: 'Historial', f: vHistorial }, bloqueos: { t: 'Bloqueos', f: vBloqueos }, sabana: { t: 'Sábana', f: vSabana }, factoring: { t: 'Factoring', f: vFactoring }, laudus: { t: 'Laudus', f: vLaudus }, reglas: { t: 'Reglas', f: vReglas },
+  abonos: { t: 'Abonos', f: vAbonos }, pool: { t: 'Pool', f: vPool }, historial: { t: 'Historial', f: vHistorial }, bloqueos: { t: 'Bloqueos', f: vBloqueos }, sabana: { t: 'Sábana', f: vSabana }, factoring: { t: 'Factoring', f: vFactoring }, laudus: { t: 'Laudus', f: vLaudus }, reglas: { t: 'Reglas', f: vReglas },
 };
 function pintar() {
   if (!YO) return;
@@ -480,6 +480,49 @@ function accionesAbono(v, l, recargar) {
   };
 }
 
+/* ---- Pool: la plata que no calza y los anticipos con saldo. Resolver aquí es la única entrada de una confirmación ---- */
+async function vPool(v, aviso) {
+  cargando(v);
+  try {
+    const d = await rpc('cob_pool'), suma = l => plata(l.reduce((s, x) => s + Number(x.monto), 0)), hace = n => n === 0 ? 'hoy' : n === 1 ? 'hace 1 día' : `hace ${n} días`;
+    const vivos = d.anticipos.filter(x => x.vivo), usados = d.anticipos.filter(x => !x.vivo), saldo = l => plata(l.reduce((s, x) => s + Number(x.saldo), 0));
+    const resolver = x => !d.resuelve ? '' : `${x.asiento ? '' : `${x.facturas.length ? `<div class="muted" style="margin-top:6px">${x.rut ? 'Lo que debe:' : 'Facturas con ese saldo exacto:'}</div>` : ''}
+        ${x.facturas.map(f => `<label style="display:flex;gap:8px;align-items:center;margin:4px 0;font-size:14px;color:inherit"><input type="checkbox" data-f="${f.folio}" style="width:20px;height:20px;flex:none"><span>FV ${f.folio} · ${h(f.cliente)} · saldo ${plata(f.saldo)} · vence ${fecha(f.vence)}</span></label>`).join('')}
+        <div class="fila" style="margin-top:6px"><input data-otras placeholder="${x.facturas.length ? 'Otras facturas' : 'N° de factura (ej. 11890, 11894)'}" inputmode="numeric" autocomplete="off"><button class="s" data-a="facturas">Es de estas facturas</button></div>
+        <div class="fila" style="margin-top:6px"><input data-nv placeholder="N° de nota de venta" inputmode="numeric" autocomplete="off" value="${x.nvs.length === 1 ? x.nvs[0].nv : ''}"><button class="s" data-a="anticipo">Es un anticipo</button></div>
+        ${x.nvs.length > 1 ? `<div class="muted">Notas de venta abiertas: ${x.nvs.slice(0, 8).map(n => n.nv).join(', ')}${x.nvs.length > 8 ? '…' : ''}</div>` : ''}`}
+        <button class="s mal" data-a="no es cobranza" style="margin-top:6px">No es cobranza</button><div data-msg></div>`;
+    const fila = x => `<div class="item" style="cursor:default" data-id="${h(x.id)}"><div class="dos"><b>${h(x.quien || x.glosa)}</b><span class="num">${plata(x.monto)}</span></div>
+      <div class="desc">${fecha(x.fecha)}, ${hace(x.dias)} · ${h(x.banco)}${x.quien ? ' · ' + h(x.glosa) : ''}</div>
+      <div class="desc"><b>${h(x.motivo[0].toUpperCase() + x.motivo.slice(1))}</b>${x.por_que ? ': ' + h(x.por_que) : ''}${x.asiento ? ` (asiento ${h(x.asiento)}). Si ese asiento es este mismo ingreso, no hay nada que cobrar.` : ''}${x.casa ? '. Anota la cesión en Factoring y sale solo.' : ''}</div>${resolver(x)}</div>`;
+    const que = x => x.como === 'facturas' ? 'FV ' + x.folios.join(', ') : x.como === 'anticipo' ? 'anticipo de la NV ' + x.nv : 'no es cobranza: ' + x.motivo;
+    const ant = x => `<div class="item" style="cursor:default"><div class="dos"><b>${h(x.cliente || x.rut)}</b><span class="num">${plata(x.saldo)}</span></div>
+      <div class="desc">${x.nv ? 'NV ' + x.nv : h(x.motivo.split(' · ')[0])} · ${fecha(x.fecha)}, ${hace(x.dias)}${x.cobro ? ' · cobro ' + h(x.cobro) : ' · todavía no está en Laudus'}${Number(x.saldo) < Number(x.monto) ? ` · de ${plata(x.monto)}` : ''}</div>
+      ${x.vivo && x.facturas ? `<div><span class="pill amb">Ya se facturó: FV ${x.facturas.join(', ')}</span> <span class="muted">Falta aplicarlo.</span></div>` : ''}</div>`;
+    v.innerHTML = `<div id="po-msg"></div><div class="card"><h2>Por identificar <span class="pill ${d.pool.length ? 'amb' : 'ok'}">${d.pool.length}</span> <span class="muted">${suma(d.pool)}</span></h2>
+        <div class="muted">${d.desde ? `Plata que llegó desde el ${fecha(d.desde)} y no calza sola.` : 'Todavía vacío: se llena cuando Jose acepte en Reglas desde cuándo cuenta un abono.'} En prueba: lo que resuelvas queda guardado, pero aún no se pide a Laudus.</div>
+        ${d.pool.map(fila).join('') || (d.desde ? '<div class="muted">Nada por identificar.</div>' : '')}</div>
+      ${d.resueltos.length ? `<div class="card"><h2>Resueltos, por ir a Laudus <span class="pill">${d.resueltos.length}</span></h2>${d.resueltos.map(x => `<div class="item" style="cursor:default" data-id="${h(x.id)}"><div class="dos"><b>${h(x.quien)}</b><span class="num">${plata(x.monto)}</span></div>
+        <div class="desc">${fecha(x.fecha)} · ${h(que(x))} <span class="muted">— ${h(x.por)}, ${fecha(x.cuando)}</span></div>${d.resuelve ? '<button class="s" data-a="deshacer">Deshacer</button><div data-msg></div>' : ''}</div>`).join('')}</div>` : ''}
+      <div class="card"><h2>Anticipos vivos <span class="pill">${vivos.length}</span> <span class="muted">${saldo(vivos)}</span></h2>
+        <div class="muted">Plata de clientes que espera su factura.</div>${vivos.map(ant).join('') || '<div class="muted">Ninguno.</div>'}</div>
+      ${usados.length ? `<div class="card"><details><summary>Anticipos que Laudus ya no muestra a favor del cliente: ${usados.length}, por ${saldo(usados)}</summary><div class="muted">Ya se usaron o se cerraron en Laudus, pero no se sabe contra qué factura.</div>${usados.map(ant).join('')}</details></div>` : ''}`;
+    if (aviso) msg($('#po-msg'), 'ok', aviso);
+    v.onclick = async e => {
+      const b = e.target.closest('button[data-a]'); if (!b) return;
+      const it = b.closest('[data-id]'), a = b.dataset.a, x = [...d.pool, ...d.resueltos].find(y => y.id === it.dataset.id), p = { accion: a, id: x.id };
+      if (a === 'facturas') {
+        p.folios = [...new Set([...it.querySelectorAll('[data-f]:checked')].map(c => Number(c.dataset.f)).concat((it.querySelector('[data-otras]').value.match(/\d+/g) || []).map(Number)))];
+        if (!p.folios.length) return msg(it.querySelector('[data-msg]'), 'err', 'Marca o escribe al menos una factura.');
+      } else if (a === 'anticipo') { p.nv = it.querySelector('[data-nv]').value.trim(); if (!p.nv) return msg(it.querySelector('[data-msg]'), 'err', 'Escribe el número de la nota de venta.'); }
+      else if (a === 'no es cobranza') { p.motivo = (prompt('¿Por qué no es cobranza?') || '').trim(); if (!p.motivo) return; }
+      b.disabled = true;
+      try { await rpc('cob_pool', { p }); await vPool(v, a === 'deshacer' ? 'Deshecho: volvió a quedar por identificar.' : `Resuelto: ${plata(x.monto)}, ${a === 'facturas' ? 'FV ' + p.folios.join(', ') : a === 'anticipo' ? 'anticipo de la NV ' + p.nv : 'no es cobranza'}.`); scrollTo(0, 0); }
+      catch (err) { msg(it.querySelector('[data-msg]'), 'err', err.message); b.disabled = false; }
+    };
+  } catch (e) { falla(v, e); }
+}
+
 /* ---- Historial de abonos: ya en Laudus y no cobranza ---- */
 async function vHistorial(v, aviso) {
   cargando(v); clicks(v);
@@ -768,7 +811,7 @@ async function vReglas(v, aviso) {
       'sin RUT': () => `Montos sobre ${plata(x.monto)}`,
       'paga por': () => `${h(x.quien || rutF(x.rut))} → ${h(x.cliente || rutF(x.rut_cliente))}`,
       'casa de factoring': () => h(x.nombre),
-      'no es cobranza': () => x.glosa ? `Texto «${h(x.glosa)}»` : h(x.quien || rutF(x.rut)),
+      'no es cobranza': () => x.glosa ? `${x.nombre ? h(x.nombre) + ' · ' : ''}texto «${h(x.glosa)}»` : h(x.quien || rutF(x.rut)),
     })[x.clase]();
     const det = x => [x.clase === 'paga por' ? `${rutF(x.rut)} → ${rutF(x.rut_cliente)}` : rutF(x.rut), x.clase === 'casa de factoring' && x.glosa ? `texto «${x.glosa}»` : '', x.cuenta ? `cuenta ${x.cuenta}` : '', x.veces && /^(abonos|Estudio)/.test(x.motivo) ? '' : x.motivo].filter(Boolean).map(h).join(' · ');
     // la evidencia de la fila, en una línea: cuántas veces, cuánta plata y la última fecha
