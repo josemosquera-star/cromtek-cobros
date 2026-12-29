@@ -329,6 +329,9 @@ async function vClientes(v) {
   if (ULT_Q) buscar(); else $('#cl-q').focus();
 }
 
+const enLaudus = l => { if (!l) return '<div class="muted">Laudus: sin ficha en la última lectura, no se sabe si está bloqueado.</div>';
+  const si = l.fichas.filter(f => f.bloqueada), no = l.fichas.filter(f => f.bloqueada === false), hora = new Date(l.leido).toLocaleString('es-CL', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false });
+  return `<div style="margin-top:6px"><span class="pill ${si.length ? 'mal' : no.length ? 'ok' : 'amb'}" style="margin-left:0">${si.length ? (no.length ? 'Bloqueado en Laudus en parte' : 'Bloqueado en Laudus') : no.length ? 'Libre en Laudus' : 'Laudus sin dato'}</span> <span class="muted">${si.length && no.length ? `ficha ${si.map(f => f.ficha).join(', ')} bloqueada; ${no.map(f => f.ficha).join(', ')} libre · ` : ''}leído ${h(hora)}</span></div>`; };
 async function vCliente(v, rut, aviso) {
   cargando(v); clicks(v);
   try {
@@ -340,6 +343,7 @@ async function vCliente(v, rut, aviso) {
       ${aviso ? `<div class="msg ok">${h(aviso)}</div>` : ''}
       <div class="card"><h2>${h(c.cliente)}</h2><div class="muted">${h(c.rut_fmt)}${c.sedes.length ? ' · Sedes: ' + c.sedes.map(s => h(s.nombre)).join(', ') : ''}</div>
         ${c.bloqueo ? `<div class="msg err"><b>${h(c.bloqueo.condicion)}</b> · desde ${h(c.bloqueo.desde || '')}${c.bloqueo.motivo ? ' · ' + h(c.bloqueo.motivo) : ''}${c.bloqueo.notas ? '<br>' + h(c.bloqueo.notas) : ''}</div>` : ''}
+        ${enLaudus(c.laudus)}
         <div style="display:flex; gap:14px; align-items:center; margin-top:10px">
           <div class="dial" style="background:conic-gradient(${col} ${(c.score ?? 0) * 3.6}deg, #e9edf1 0)"><div><div><b style="color:${col}">${c.score ?? '—'}</b><small>${SEG[c.segmento]}</small></div></div></div>
           <div style="min-width:0"><div style="font-size:16px">${h(c.frase)}</div></div>
@@ -360,7 +364,7 @@ async function vCliente(v, rut, aviso) {
       <div class="card"><h2>Gestiones recientes</h2>${c.gestiones.map(g => `<div class="gest ${h(g.tipo)}"><b>${fecha(g.fecha)}</b> · FV ${g.folio} · ${TG[g.tipo] || 'Nota'}<div>${h(g.texto)}</div></div>`).join('') || '<div class="muted">Nunca ha habido que gestionarle un cobro.</div>'}</div>
       <div class="card"><h2>Contactos</h2>${c.contactos.map(k => `<div class="item" style="cursor:default"><a href="mailto:${h(k.email)}">${h(k.email)}</a>${k.rol ? `<span class="pill">${h(k.rol)}</span>` : ''}<div class="muted">${[k.sede, k.ultima ? 'última factura ' + fecha(k.ultima) : ''].filter(Boolean).map(h).join(' · ')}</div></div>`).join('') || '<div class="muted">Sin contactos.</div>'}</div>
       <div class="card"><h2>Bloqueo</h2>
-        ${c.bloqueos_hist.map(b => `<div class="gest ${b.tipo === 'desbloqueo' ? 'pagada' : 'disputa'}"><b>${fecha(b.fecha)}</b> · ${h(b.tipo)}${b.nivel ? ' nivel ' + b.nivel : ''}${b.sede ? ' · sede ' + h(b.sede) : ''} <span class="muted">${h(b.usuario)}</span><div>${[b.motivo, b.detalle].filter(Boolean).map(h).join(' · ')}</div></div>`).join('') || '<div class="muted">Nunca ha estado bloqueado.</div>'}
+        ${c.bloqueos_hist.map(b => `<div class="gest ${b.tipo === 'desbloqueo' ? 'pagada' : 'disputa'}"><b>${fecha(b.fecha)}</b> · ${h(b.tipo)}${b.nivel ? ' nivel ' + b.nivel : ''}${b.sede ? ' · sede ' + h(b.sede) : ''} <span class="muted">${h(b.usuario)}</span><div>${[b.motivo, b.detalle].filter(Boolean).map(h).join(' · ')}</div></div>`).join('') || '<div class="muted">Sin bloqueos registrados aquí.</div>'}
         ${esAdmin() ? `<details><summary>${c.bloqueo ? 'Cambiar nivel o desbloquear' : 'Bloquear este cliente'}</summary>
           <label>Nivel</label><select id="b-niv"><option value="1">Nivel 1 · Revisar caso a caso</option><option value="3">Nivel 3 · Solo pago contado</option><option value="4">Nivel 4 · Deuda vigente / incobrable</option></select>
           ${c.sedes.length ? `<label>Aplica a</label><select id="b-sede"><option value="">Todo el RUT</option>${c.sedes.map(s => `<option value="${h(s.sede)}">Solo ${h(s.nombre)}</option>`).join('')}</select>` : ''}
@@ -504,10 +508,10 @@ async function vPool(v, aviso) {
       <div class="desc">${x.nv ? 'NV ' + x.nv : h(x.motivo.split(' · ')[0])} · ${fecha(x.fecha)}, ${hace(x.dias)}${x.cobro ? ' · cobro ' + h(x.cobro) : ' · todavía no está en Laudus'}${Number(x.saldo) < Number(x.monto) ? ` · de ${plata(x.monto)}` : ''}</div>
       ${x.vivo && x.facturas ? `<div><span class="pill amb">Ya se facturó: FV ${x.facturas.join(', ')}</span> <span class="muted">Falta aplicarlo.</span></div>` : ''}</div>`;
     v.innerHTML = `<div id="po-msg"></div><div class="card"><h2>Por identificar <span class="pill ${d.pool.length ? 'amb' : 'ok'}">${d.pool.length}</span> <span class="muted">${suma(d.pool)}</span></h2>
-        <div class="muted">${d.desde ? `Plata que llegó desde el ${fecha(d.desde)} y no calza sola.` : 'Todavía vacío: se llena cuando Jose acepte en Reglas desde cuándo cuenta un abono.'} En prueba: lo que resuelvas queda guardado, pero aún no se pide a Laudus.</div>
+        <div class="muted">${d.desde ? `Plata que llegó desde el ${fecha(d.desde)} y no calza sola.` : 'Todavía vacío: se llena cuando Jose acepte en Reglas desde cuándo cuenta un abono.'} Lo que resuelvas se pide a Laudus en la siguiente carga del banco o lectura; hasta entonces se puede deshacer.</div>
         ${d.pool.map(fila).join('') || (d.desde ? '<div class="muted">Nada por identificar.</div>' : '')}</div>
       ${d.resueltos.length ? `<div class="card"><h2>Resueltos, por ir a Laudus <span class="pill">${d.resueltos.length}</span></h2>${d.resueltos.map(x => `<div class="item" style="cursor:default" data-id="${h(x.id)}"><div class="dos"><b>${h(x.quien)}</b><span class="num">${plata(x.monto)}</span></div>
-        <div class="desc">${fecha(x.fecha)} · ${h(que(x))} <span class="muted">— ${h(x.por)}, ${fecha(x.cuando)}</span></div>${d.resuelve ? '<button class="s" data-a="deshacer">Deshacer</button><div data-msg></div>' : ''}</div>`).join('')}</div>` : ''}
+        <div class="desc">${fecha(x.fecha)} · ${h(que(x))} <span class="muted">— ${h(x.por)}, ${fecha(x.cuando)}</span></div>${x.en_camino ? '<div class="muted">En camino a Laudus: se aprueba en cromtek-laudus.</div>' : d.resuelve ? '<button class="s" data-a="deshacer">Deshacer</button><div data-msg></div>' : ''}</div>`).join('')}</div>` : ''}
       <div class="card"><h2>Anticipos vivos <span class="pill">${vivos.length}</span> <span class="muted">${saldo(vivos)}</span></h2>
         <div class="muted">Plata de clientes que espera su factura.</div>${vivos.map(ant).join('') || '<div class="muted">Ninguno.</div>'}</div>
       ${usados.length ? `<div class="card"><details><summary>Anticipos que Laudus ya no muestra a favor del cliente: ${usados.length}, por ${saldo(usados)}</summary><div class="muted">Ya se usaron o se cerraron en Laudus, pero no se sabe contra qué factura.</div>${usados.map(ant).join('')}</details></div>` : ''}`;
