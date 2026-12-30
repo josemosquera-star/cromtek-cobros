@@ -569,7 +569,7 @@ async function vLaudus(v, aviso) {
   cargando(v); clicks(v);
   try {
     const [d, q, w] = await Promise.all([rpc('cob_laudus'), rpc('cob_laudus_cola'), rpc('cob_laudus_pedidos').catch(() => null)]);
-    if (!d.foto) { v.innerHTML = '<div class="card"><h2>Laudus</h2><div class="muted">Aún no hay foto de Laudus. Se toma sola por la cola de lectura (lunes a viernes 07:40, 12:40, 17:40 y 19:30; sábados 10:40).</div></div>'; return; }
+    if (!d.foto) { v.innerHTML = '<div class="card"><h2>Laudus</h2><div class="muted">Aún no hay foto de Laudus. Se toma sola por la cola de lectura (lunes a sábado, 05:33 y 18:33).</div></div>'; return; }
     const G = [
       ['falta_cobro', 'Pagada en el log, abierta en Laudus', 'Falta ingresar el cobro en Laudus. Es la cola a revisar.'],
       ['falta_cobro_factoring', 'Cedida a factoring, abierta en Laudus', 'Segunda tanda: se revisa aparte.'],
