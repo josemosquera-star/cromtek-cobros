@@ -126,12 +126,12 @@ const esAdmin = () => YO && YO.rol === 'admin';
 /* =================== NAVEGACIÓN =================== */
 const VISTAS = {
   hoy: { t: 'Hoy', f: vHoy }, cobranza: { t: 'Cobranza', f: vCobranza }, clientes: { t: 'Clientes', f: vClientes },
-  abonos: { t: 'Abonos', f: vAbonos }, pool: { t: 'Pool', f: vPool }, historial: { t: 'Historial', f: vHistorial }, bloqueos: { t: 'Bloqueos', f: vBloqueos }, sabana: { t: 'Sábana', f: vSabana }, factoring: { t: 'Factoring', f: vFactoring }, laudus: { t: 'Laudus', f: vLaudus }, reglas: { t: 'Reglas', f: vReglas },
+  pool: { t: 'Pool', f: vPool }, historial: { t: 'Historial', f: vHistorial }, bloqueos: { t: 'Bloqueos', f: vBloqueos }, sabana: { t: 'Sábana', f: vSabana }, factoring: { t: 'Factoring', f: vFactoring }, laudus: { t: 'Laudus', f: vLaudus }, reglas: { t: 'Reglas', f: vReglas },
 };
 function pintar() {
   if (!YO) return;
   const [k, arg] = decodeURIComponent(location.hash.slice(1) || 'hoy').split('/');
-  const tab = { factura: 'cobranza', cliente: 'clientes' }[k] || (VISTAS[k] ? k : 'hoy');
+  const tab = { factura: 'cobranza', cliente: 'clientes', abonos: 'pool' }[k] || (VISTAS[k] ? k : 'hoy');
   document.querySelectorAll('#nav button').forEach(b => b.classList.toggle('on', b.dataset.k === tab));
   const c = document.createElement('div');
   $('#vista').replaceChildren(c);   // contenedor nuevo: lo que llegue tarde de otra vista no pisa esta
@@ -388,56 +388,6 @@ async function vCliente(v, rut, aviso) {
   } catch (e) { falla(v, e); }
 }
 
-/* ---- Abonos: cuadrar lo que llegó al banco ---- */
-async function vAbonos(v, aviso) {
-  cargando(v); clicks(v);
-  try {
-    const [l, q] = await Promise.all([rpc('cob_abonos'), rpc('cob_laudus_cola').catch(() => null)]);
-    const cola = {}; ((q && q.cola) || []).forEach(c => { cola[c.abono_id] = c; });
-    const suma = xs => mm(xs.reduce((s, x) => s + x.monto, 0));
-    const pistas = x => (x.pistas || []).filter(p => !/^(calce con la planilla de Cobranza|notas de la planilla de Cobranza|abono \d+ según la planilla)$/i.test((p.texto || '').trim())).map(p => `<div class="desc" style="border-left:3px solid #c9d3df; padding-left:8px; margin-top:4px">${p.dominio ? '<b>@' + h(p.dominio) + '</b> · ' : ''}${h(p.texto)}${p.url ? ` <a href="${h(p.url)}" target="_blank" rel="noopener">${h(p.enlace || 'Abrir')} ↗</a>` : ''}${p.quien ? ` <span class="muted">— ${h(p.quien)}, ${fecha(p.fecha)}</span>` : ''}</div>`).join('');
-    const etiquetas = x => `${x.nv ? ` <span class="pill">NV ${h(x.nv)}</span>` : ''}${x.anticipo ? ' <span class="pill amb">anticipo</span>' : ''}`;
-    const nvL = x => !x.nv ? '' : !x.nv_laudus ? '<div class="muted">NV aún no leída en Laudus (se lee en la próxima foto).</div>'
-      : !x.nv_laudus.ok ? `<div class="msg err">La NV ${h(x.nv)} no se encontró en Laudus.</div>`
-      : `<div class="desc">NV ${h(x.nv)} en Laudus: <b>${h(x.nv_laudus.cliente || '?')}</b>${x.nv_laudus.rut ? ' · ' + h(x.nv_laudus.rut) : ''}${x.nv_laudus.total ? ' · total ' + plata(x.nv_laudus.total) : ''}${x.nv_laudus.anulada && x.nv_laudus.anulada !== 'false' ? ' · <span class="pill mal">anulada</span>' : ''}</div>`;
-    const cab = x => `<div class="dos"><b>${h(x.pagador || x.descripcion)}</b><span class="num">${plata(x.monto)}</span></div>
-      <div class="desc">${fecha(x.fecha)} · ${h(x.banco || '')}${x.pagador ? ' · ' + h(x.descripcion) : ''} · <span class="pill">${x.fuente === 'banco' ? 'Fintoc' : 'Monday'}</span></div>`;
-    const pend = l.filter(x => ['pendiente', 'propuesto', 'revision_manual'].includes(x.estado));
-    const conf = l.filter(x => x.estado === 'confirmado');
-    const tentativos = pend.filter(x => (x.candidatas || []).length);
-    const sinFactura = pend.filter(x => !(x.candidatas || []).length).sort((a, b) => (!!a.nv - !!b.nv) || b.monto - a.monto);
-    const nvForm = x => `<div class="fila" style="margin-top:6px"><input data-nv placeholder="NV (ej. 12901)" inputmode="numeric" autocomplete="off" value="${h(x.nv || '')}">
-            <button class="s" data-acc="nv">${x.nv ? 'Cambiar NV' : 'Asignar NV'}</button></div>`;
-    const cuadrar = x => esAdmin() ? `${(x.candidatas || []).length ? `<div style="margin-top:6px">${x.candidatas.map(c => `<label style="display:flex; gap:8px; align-items:center; margin:4px 0; font-size:14px; color:inherit"><input type="checkbox" data-f="${c.folio}" style="width:20px; height:20px; flex:none"${Math.abs(c.saldo - x.monto) <= 100 ? ' checked' : ''}> FV ${c.folio} · saldo ${plata(c.saldo)} · vence ${fecha(c.vcto)}</label>`).join('')}</div>` : ''}
-            <div class="fila" style="margin-top:6px"><input data-otras placeholder="Otras FV (ej. 11890, 11894)" inputmode="numeric" autocomplete="off">
-              <button class="s" data-acc="confirmar">Cuadrar</button><button class="s mal" data-acc="excluir">No es cobranza</button></div>` : '';
-    const estadoEnvio = x => {
-      const c = cola[x.id];
-      if (!c) return '<div class="muted">Por pedir a Laudus.</div>';
-      if (c.estado === 'pedido') return '<div class="muted">Pedido en la cola central de Laudus: espera la aprobación en cromtek-laudus.</div>';
-      if (c.estado === 'dudoso') return '<div class="msg err">Laudus no contestó al escribirlo: se revisa a mano por la nota antes de volver a pedirlo.</div>';
-      if (c.estado === 'fallido') return '<div class="msg err">La última vez no entró en Laudus; se vuelve a pedir en el próximo lote.</div>';
-      if (c.clase === 'ya_en_laudus') return '<div class="muted">Laudus ya no muestra esta factura pendiente: otra persona ingresó el cobro. Pasa al historial.</div>';
-      if (c.clase === 'aparte') return `<div class="msg err">No se pide solo: ${h(c.motivo || '')}.</div>`;
-      return `<div class="muted">Va en el próximo lote a la cola de Laudus (${h(c.clase)}).</div>`;
-    };
-    v.innerHTML = `${aviso ? `<div class="msg ok">${h(aviso)}</div>` : ''}
-      ${esAdmin() ? `<div class="card"><div class="dos"><span class="muted">Trae lo que Fintoc ya tiene de BCI, Chile y Scotiabank.</span><button class="s" id="ab-banco">Traer banco ahora</button></div><div id="ab-banco-msg"></div></div>` : ''}
-      <div class="card"><h2>Con factura tentativa <span class="pill">${tentativos.length}</span> <span class="muted">${suma(tentativos)}</span></h2>
-        <div class="muted">Plata que llegó y que tiene una factura posible en Laudus: falta elegirla y «Cuadrar». Los ya cuadrados que esperan ir a Laudus están en la pestaña Laudus (${conf.length}).</div>
-        ${tentativos.sort((a, b) => b.monto - a.monto).map(x => `<div class="item" style="cursor:default" data-a="${h(x.id)}">${cab(x)}
-          <div><span class="pill amb">factura tentativa</span>${etiquetas(x)}</div>${pistas(x)}${cuadrar(x)}${nvForm(x)}</div>`).join('')}
-        ${tentativos.length ? '' : '<div class="muted">Nada.</div>'}</div>
-      <div class="card"><h2>Sin factura <span class="pill amb">${sinFactura.length}</span> <span class="muted">${suma(sinFactura)}</span></h2>
-        <div class="muted">Llegó plata y no hay factura pendiente en Laudus que calce. Primero los que tampoco tienen NV; después los anticipos con NV que esperan su factura.</div>
-        ${sinFactura.map(x => `<div class="item" style="cursor:default" data-a="${h(x.id)}">${cab(x)}
-          <div>${x.nv ? '' : '<span class="pill mal">sin NV</span>'}${etiquetas(x)}</div>${nvL(x)}${pistas(x)}
-          ${x.es_cliente ? '' : '<div class="muted">' + (x.rut ? 'El pagador no figura como cliente.' : 'El banco no informó el RUT del pagador.') + '</div>'}
-          ${cuadrar(x)}${nvForm(x)}</div>`).join('') || '<div class="muted">Nada.</div>'}</div>`;
-    v.addEventListener('click', accionesAbono(v, l, vAbonos));
-    botonBanco();
-  } catch (e) { falla(v, e); }
-}
 /* Traer banco ahora: pide la carga a Fintoc y pregunta cada 3 segundos hasta que lo nuevo esté en los abonos.
    Ninguna llamada espera en la base: cada una responde al tiro. La espera vive aquí, máximo 3 minutos. */
 let BANCO = null, BANCO_MSG = null;
@@ -471,26 +421,13 @@ async function traerBanco() {
     }
   } catch (e) { fin('err', 'No se pudo traer el banco: ' + e.message); }
 }
-function accionesAbono(v, l, recargar) {
+// Lo único que se hace fuera del Pool: devolver un abono marcado como no cobranza
+function reabrirAbono(v) {
   return async e => {
-    const b = e.target.closest('[data-acc]'); if (!b) return;
-    const fila = b.closest('[data-a]'), x = l.find(y => y.id === fila.dataset.a), acc = b.dataset.acc;
-    let folios = null, motivo = null;
-    if (acc === 'nv') {
-      const nv = fila.querySelector('[data-nv]').value.trim();
-      b.disabled = true;
-      try { await rpc('cob_abono_nv', { p_id: x.id, p_nv: nv, p_nota: null }); recargar(v, nv ? `NV ${nv} asignada.` : 'NV quitada.'); }
-      catch (err) { alert(err.message); b.disabled = false; }
-      return;
-    }
-    if (acc === 'confirmar') {
-      folios = [...fila.querySelectorAll('[data-f]:checked')].map(c => Number(c.dataset.f)).concat((fila.querySelector('[data-otras]').value.match(/\d+/g) || []).map(Number));
-      if (!folios.length) { alert('Marca o escribe al menos una factura.'); return; }
-      if (!confirm(`Cuadrar ${plata(x.monto)} con FV ${folios.join(', ')}? Deja el pago en el log y no se puede borrar.`)) return;
-    } else if (acc === 'excluir') { motivo = prompt('¿Por qué no es cobranza? (préstamo, traspaso propio, sobregiro…)'); if (!motivo) return; }
-    else if (!confirm('¿Reabrir este abono? Los pagos ya anotados en el log no se borran.')) return;
+    const b = e.target.closest('[data-acc="reabrir"]'); if (!b) return;
+    if (!confirm('¿Reabrir este abono? Los pagos ya anotados en el log no se borran.')) return;
     b.disabled = true;
-    try { await rpc('cob_abono_accion', { p_id: x.id, p_accion: acc, p_folios: folios, p_motivo: motivo }); recargar(v, acc === 'confirmar' ? 'Abono cuadrado.' : acc === 'excluir' ? 'Abono marcado como no cobranza.' : 'Abono reabierto.'); }
+    try { await rpc('cob_abono_accion', { p_id: b.closest('[data-a]').dataset.a, p_accion: 'reabrir' }); vHistorial(v, 'Abono reabierto.'); }
     catch (err) { alert(err.message); b.disabled = false; }
   };
 }
@@ -518,7 +455,7 @@ async function vPool(v, aviso) {
     const ant = x => `<div class="item" style="cursor:default"><div class="dos"><b>${h(x.cliente || x.rut)}</b><span class="num">${plata(x.saldo)}</span></div>
       <div class="desc">${x.nv ? 'NV ' + x.nv : h(x.motivo.split(' · ')[0])} · ${fecha(x.fecha)}, ${hace(x.dias)}${x.cobro ? ' · cobro ' + h(x.cobro) : ' · todavía no está en Laudus'}${Number(x.saldo) < Number(x.monto) ? ` · de ${plata(x.monto)}` : ''}</div>
       ${x.vivo && x.facturas ? `<div><span class="pill amb">Ya se facturó: FV ${x.facturas.join(', ')}</span> <span class="muted">Falta aplicarlo.</span></div>` : ''}</div>`;
-    v.innerHTML = `<div id="po-msg"></div><div class="card"><h2>Por identificar <span class="pill ${d.pool.length ? 'amb' : 'ok'}">${d.pool.length}</span> <span class="muted">${suma(d.pool)}</span></h2>
+    v.innerHTML = `<div id="po-msg"></div>${d.resuelve ? `<div class="card"><div class="dos"><span class="muted">Trae lo que Fintoc ya tiene de BCI, Chile y Scotiabank.</span><button class="s" id="ab-banco">Traer banco ahora</button></div><div id="ab-banco-msg"></div></div>` : ''}<div class="card"><h2>Por identificar <span class="pill ${d.pool.length ? 'amb' : 'ok'}">${d.pool.length}</span> <span class="muted">${suma(d.pool)}</span></h2>
         <div class="muted">${d.desde ? `Plata que llegó desde el ${fecha(d.desde)} y no calza sola.` : 'Todavía vacío: se llena cuando Jose acepte en Reglas desde cuándo cuenta un abono.'} Lo que resuelvas se pide a Laudus en el momento y se aprueba en <a href="https://josemosquera-star.github.io/cromtek-laudus/" target="_blank" rel="noopener">cromtek-laudus</a>. <b>¿Te equivocaste? Rechaza el pedido ahí</b> y el abono vuelve aquí.</div>
         ${d.pool.map(fila).join('') || (d.desde ? '<div class="muted">Nada por identificar.</div>' : '')}</div>
       ${d.resueltos.length ? `<div class="card"><h2>Resueltos, todavía sin escribir en Laudus <span class="pill">${d.resueltos.length}</span></h2>${d.resueltos.map(x => `<div class="item" style="cursor:default" data-id="${h(x.id)}"><div class="dos"><b>${h(x.quien)}</b><span class="num">${plata(x.monto)}</span></div>
@@ -527,6 +464,7 @@ async function vPool(v, aviso) {
         <div class="muted">Plata de clientes que espera su factura.</div>${vivos.map(ant).join('') || '<div class="muted">Ninguno.</div>'}</div>
       ${usados.length ? `<div class="card"><details><summary>Anticipos que Laudus ya no muestra a favor del cliente: ${usados.length}, por ${saldo(usados)}</summary><div class="muted">Ya se usaron o se cerraron en Laudus, pero no se sabe contra qué factura.</div>${usados.map(ant).join('')}</details></div>` : ''}`;
     if (aviso) msg($('#po-msg'), 'ok', aviso);
+    botonBanco();
     v.onclick = async e => {
       const b = e.target.closest('button[data-a]'); if (!b) return;
       const it = b.closest('[data-id]'), a = b.dataset.a, x = [...d.pool, ...d.resueltos].find(y => y.id === it.dataset.id), p = { accion: a, id: x.id };
@@ -560,7 +498,7 @@ async function vHistorial(v, aviso) {
       <div class="card"><h2>No son cobranza <span class="pill">${exc.length}</span> <span class="muted">${suma(exc)}</span></h2>
         ${exc.map(x => `<div class="item hi" style="cursor:default" data-a="${h(x.id)}" data-t="${h([x.pagador, x.descripcion, x.monto, x.motivo].join(' ').toLowerCase())}">${cab(x)}<div class="muted">${h(x.motivo || '')}</div>${esAdmin() ? '<button class="s" data-acc="reabrir" style="margin-top:6px">Reabrir</button>' : ''}</div>`).join('')}</div>`;
     v.querySelector('#hi-q').oninput = e => { const t = e.target.value.trim().toLowerCase().replace(/[.$]/g, ''); v.querySelectorAll('.hi').forEach(d => { d.style.display = !t || d.dataset.t.replace(/[.$]/g, '').includes(t) ? '' : 'none'; }); };
-    v.addEventListener('click', accionesAbono(v, l, vHistorial));
+    v.addEventListener('click', reabrirAbono(v));
   } catch (e) { falla(v, e); }
 }
 
